@@ -1,0 +1,16 @@
+import { useEffect, useState } from 'react'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { LanguageProvider, useLanguage } from './context/LanguageContext'
+import { MemberProvider } from './context/MemberContext'
+import { Footer, MemberModal, Navbar } from './components/layout'
+import { AboutPage, ActivitiesPage, AdminPage, ContactPage, DonatePage, GalleryPage, HomePage, MembersPage, MissionPage, NotFoundPage, PrivacyPage, VolunteerPage } from './pages'
+
+function AppContent() {
+  const [joinOpen, setJoinOpen] = useState(false)
+  const location = useLocation(); const { language } = useLanguage()
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); const pageName = location.pathname === '/' ? 'Home' : location.pathname.slice(1).replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); document.title = `${pageName} | Anbinum Charitable Trust`; const meta = document.querySelector('meta[name="description"]'); meta?.setAttribute('content', 'Serving with love, compassion and hope — Anbinum Charitable Trust, Tamil Nadu.'); document.documentElement.lang = language }, [location.pathname, language])
+  const pageProps = { onJoin: () => setJoinOpen(true) }
+  const isAdmin = location.pathname === '/admin'
+  return <>{!isAdmin && <Navbar onJoin={pageProps.onJoin}/>}<main><Routes><Route path="/" element={<HomePage {...pageProps}/>}/><Route path="/about" element={<AboutPage {...pageProps}/>}/><Route path="/mission" element={<MissionPage {...pageProps}/>}/><Route path="/activities" element={<ActivitiesPage/>}/><Route path="/gallery" element={<GalleryPage/>}/><Route path="/members" element={<MembersPage {...pageProps}/>}/><Route path="/admin" element={<AdminPage/>}/><Route path="/volunteer" element={<VolunteerPage/>}/><Route path="/donate" element={<DonatePage/>}/><Route path="/contact" element={<ContactPage/>}/><Route path="/privacy" element={<PrivacyPage/>}/><Route path="*" element={<NotFoundPage/>}/></Routes></main>{!isAdmin && <><Footer onJoin={pageProps.onJoin}/><MemberModal open={joinOpen} onClose={() => setJoinOpen(false)}/></>}</>
+}
+export default function App() { return <LanguageProvider><MemberProvider><AppContent/></MemberProvider></LanguageProvider> }
