@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check, Clock3, Download, Eye, Search, Trash2, X } from 'lucide-react'
-import { useVolunteers } from '../context/VolunteerContext'
-import type { VolunteerStatus } from '../services/volunteerService'
+import { useVolunteers } from '../../context/VolunteerContext'
+import type { VolunteerStatus } from '../../services/volunteerService'
 
 function formatRegistrationDate(value: string) {
   const date = new Date(value)

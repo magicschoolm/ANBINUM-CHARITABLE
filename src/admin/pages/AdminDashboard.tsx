@@ -1,0 +1,27 @@
+import { Activity, ArrowUpRight, ClipboardList, UsersRound, UserRoundCheck } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useActivities } from '../../context/ActivityContext'
+import { useMembers } from '../../context/MemberContext'
+import { useVolunteers } from '../../context/VolunteerContext'
+
+const managementLinks = [
+  { to: '/admin/volunteers', title: 'Volunteer Management', description: 'Search registrations, review details, and update volunteer status.', icon: UsersRound },
+  { to: '/admin/activities', title: 'Add an Activity', description: 'Create, update, and remove activity stories shown on the website.', icon: Activity },
+  { to: '/admin/membership-applications', title: 'Membership Applications', description: 'Review applications, manage approval, and public display consent.', icon: ClipboardList }
+]
+
+export function AdminDashboard() {
+  const { volunteers, ready: volunteersReady } = useVolunteers()
+  const { members } = useMembers()
+  const { activities } = useActivities()
+
+  return <section className="admin-dashboard" aria-labelledby="admin-dashboard-title">
+    <div className="admin-page-heading"><div className="eyebrow"><span/> ADMINISTRATION</div><h1 id="admin-dashboard-title">Dashboard</h1><p>Manage Anbinum Trust website registrations and activity content.</p></div>
+    <div className="admin-dashboard-stats">
+      <article><span><UsersRound size={18}/></span><strong>{volunteersReady ? volunteers.length : '—'}</strong><small>Volunteers</small></article>
+      <article><span><UserRoundCheck size={18}/></span><strong>{members.filter(member => member.status === 'Pending Approval').length}</strong><small>Pending memberships</small></article>
+      <article><span><Activity size={18}/></span><strong>{activities.length}</strong><small>Activities</small></article>
+    </div>
+    <div className="admin-dashboard-grid">{managementLinks.map(({ to, title, description, icon: Icon }) => <Link className="admin-dashboard-card" key={to} to={to}><span className="admin-dashboard-icon"><Icon size={20}/></span><h2>{title}</h2><p>{description}</p><span className="admin-dashboard-link">Open section <ArrowUpRight size={15}/></span></Link>)}</div>
+  </section>
+}
