@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpRight, LogOut, Menu, X } from 'lucide-react'
 import trustLogo from '../../assets/logo/anbinum_logo.jpeg'
 
@@ -10,9 +10,15 @@ const adminLinks = [
   { to: '/admin/membership-applications', label: 'Membership Applications' }
 ]
 
-export function AdminNavbar() {
+export function AdminNavbar({ onLogout }: { onLogout: () => Promise<void> }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
+  const navigate = useNavigate()
+
+  async function handleLogout() {
+    await onLogout()
+    navigate('/admin', { replace: true })
+  }
 
   useEffect(() => setMenuOpen(false), [location.pathname])
 
@@ -29,7 +35,7 @@ export function AdminNavbar() {
         {adminLinks.map(({ to, label, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `admin-nav-link${isActive ? ' active' : ''}`}>{label}</NavLink>)}
         <span className="admin-nav-divider" aria-hidden="true"/>
         <Link className="admin-nav-link admin-nav-exit" to="/"><ArrowUpRight size={15}/>Back to Website</Link>
-        <Link className="admin-nav-link admin-nav-logout" to="/" aria-label="Log out and return to the public website"><LogOut size={15}/>Logout</Link>
+        <button className="admin-nav-link admin-nav-logout" type="button" onClick={handleLogout} aria-label="Log out of the admin panel"><LogOut size={15}/>Logout</button>
       </nav>
     </div>
   </header>
