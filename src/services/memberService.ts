@@ -37,7 +37,7 @@ export function importMembers(input: unknown): Member[] {
   const valid = members.every(member => member && typeof member.id === 'string' && typeof member.name === 'string' && typeof member.email === 'string' && typeof member.mobile === 'string' && typeof member.city === 'string' && typeof member.photo === 'string' && typeof member.publicDisplay === 'boolean' && ['Approved', 'Pending Approval', 'Rejected'].includes(member.status))
   if (!valid) throw new Error('The JSON file has an invalid application record.')
   const seedIds = new Set(initialMembers.map(member => member.id))
-  const imported = members.filter(member => !seedIds.has(member.id)).map(member => ({ ...member, photo: '' }))
+  const imported = members.filter(member => !seedIds.has(member.id))
   localStorage.setItem(STORAGE_KEY, JSON.stringify(imported))
   return getMembers()
 }
@@ -51,15 +51,13 @@ export function addMember(input: NewMember): Member {
     joinedAt: new Date().toISOString()
   }
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as Member[]
-  // Profile photo previews are temporary; durable image storage belongs in a backend service.
-  const durableMember = { ...member, photo: '' }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([...saved, durableMember]))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([...saved, member]))
   return member
 }
 
 export function updateMember(id: string, changes: Partial<Member>): Member[] {
   const updated = getMembers().map(member => member.id === id ? { ...member, ...changes, id } : member)
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated.filter(member => !initialMembers.some(seed => seed.id === member.id)).map(member => ({ ...member, photo: '' }))))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated.filter(member => !initialMembers.some(seed => seed.id === member.id))))
   return updated
 }
 
