@@ -1,8 +1,10 @@
 import { FormEvent, useState } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import trustLogo from '../../assets/logo/anbinum_logo.jpeg'
 
 export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void }) {
+  const navigate = useNavigate()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -14,18 +16,21 @@ export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void })
     setSubmitting(true)
     setError('')
     try {
-      const response = await fetch('/api/admin/login', {
+      const response = await fetch('https://anbinumcharitable-api.anbinum-charity.workers.dev/api/admin/login', {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password })
       })
-      const result = await response.json() as { error?: string }
-      if (!response.ok) throw new Error(result.error ?? 'Unable to sign in.')
+      const result = await response.json().catch(() => null) as { success?: boolean; message?: string } | null
+      if (response.status === 401 || response.status === 403) throw new Error(result?.message ?? 'Invalid username or password.')
+      if (!response.ok) throw new Error(result?.message ?? 'The server could not sign you in. Please try again.')
+      if (result?.success !== true) throw new Error(result?.message ?? 'The server returned an unexpected login response.')
       setPassword('')
       onAuthenticated()
+      navigate('/admin', { replace: true })
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : 'Unable to sign in. Check the local admin server.')
+      setError(issue instanceof TypeError ? 'Could not connect to the login server. Check your internet connection and try again.' : issue instanceof Error ? issue.message : 'Unable to sign in. Please try again.')
     } finally {
       setSubmitting(false)
     }
@@ -46,7 +51,7 @@ export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void })
         {error && <p className="admin-login-error" role="alert">{error}</p>}
         <button className="admin-login-submit" type="submit" disabled={submitting}><KeyRound size={15}/>{submitting ? 'Signing in…' : 'Sign in'}</button>
       </form>
-      <p className="admin-login-note">Local admin sign-in. Credentials are read by the development server.</p>
+      <p className="admin-login-note">Your login is securely checked by the Anbinum Trust server.</p>
     </section>
   </main>
 }

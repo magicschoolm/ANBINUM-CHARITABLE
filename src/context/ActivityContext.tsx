@@ -1,20 +1,68 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { getActivities, saveActivities, type Activity } from '../services/activityService'
+import { createActivity as createActivityRequest, deleteActivity as deleteActivityRequest, deleteActivityImage as deleteActivityImageRequest, getActivities, getActivity, updateActivity as updateActivityRequest, updateActivityImagePosition as updateImagePositionRequest, uploadActivityImage as uploadActivityImageRequest, type Activity, type ActivityInput } from '../services/activityService'
 
-type ActivityContextValue = { activities: Activity[]; saveActivity: (activity: Activity) => Promise<void>; deleteActivity: (id: number) => Promise<void> }
+type ActivityContextValue = {
+  activities: Activity[]
+  ready: boolean
+  error: string
+  refreshActivities: () => Promise<void>
+  getActivity: (id: number) => Promise<Activity>
+  createActivity: (input: ActivityInput) => Promise<Activity>
+  updateActivity: (id: number, input: ActivityInput) => Promise<void>
+  deleteActivity: (id: number) => Promise<void>
+  uploadImage: (activityId: number, file: File) => Promise<Activity[]>
+  updateImagePosition: (imageId: number, position: number) => Promise<Activity[]>
+  deleteImage: (imageId: number) => Promise<Activity[]>
+}
+
 const ActivityContext = createContext<ActivityContextValue | null>(null)
 
 export function ActivityProvider({ children }: { children: ReactNode }) {
   const [activities, setActivities] = useState<Activity[]>([])
   const [ready, setReady] = useState(false)
-  useEffect(() => { getActivities().then(items => { setActivities(items); setReady(true) }) }, [])
-  const persist = async (items: Activity[]) => { setActivities(items); await saveActivities(items) }
-  const saveActivity = async (activity: Activity) => {
-    const items = activities.some(item => item.id === activity.id) ? activities.map(item => item.id === activity.id ? activity : item) : [activity, ...activities]
-    await persist(items)
+  const [error, setError] = useState('')
+
+  const refreshActivities = async () => {
+    setReady(false)
+    setError('')
+    try {
+      setActivities(await getActivities())
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Unable to load activities.')
+    } finally {
+      setReady(true)
+    }
   }
-  const deleteActivity = async (id: number) => persist(activities.filter(item => item.id !== id))
-  return <ActivityContext.Provider value={{ activities: ready ? activities : [], saveActivity, deleteActivity }}>{children}</ActivityContext.Provider>
+
+  useEffect(() => { void refreshActivities() }, [])
+
+  const create = async (input: ActivityInput) => {
+    const result = await createActivityRequest(input, activities.map(activity => activity.id))
+    setActivities(result.activities)
+    return result.activity
+  }
+
+  const update = async (id: number, input: ActivityInput) => setActivities(await updateActivityRequest(id, input))
+  const remove = async (id: number) => setActivities(await deleteActivityRequest(id))
+
+  const refreshAfterImageChange = async (action: () => Promise<void>): Promise<Activity[]> => {
+    await action()
+    try {
+      const refreshed = await getActivities()
+      setActivities(refreshed)
+      setError('')
+      return refreshed
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The image changed, but activities could not be refreshed.')
+      return activities
+    }
+  }
+
+  const uploadImage = async (activityId: number, file: File) => refreshAfterImageChange(() => uploadActivityImageRequest(activityId, file))
+  const updateImagePosition = async (imageId: number, position: number) => refreshAfterImageChange(() => updateImagePositionRequest(imageId, position))
+  const deleteImage = async (imageId: number) => refreshAfterImageChange(() => deleteActivityImageRequest(imageId))
+
+  return <ActivityContext.Provider value={{ activities, ready, error, refreshActivities, getActivity, createActivity: create, updateActivity: update, deleteActivity: remove, uploadImage, updateImagePosition, deleteImage }}>{children}</ActivityContext.Provider>
 }
 
 export function useActivities() {

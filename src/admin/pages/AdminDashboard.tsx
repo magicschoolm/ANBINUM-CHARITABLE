@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Activity, ArrowUpRight, ClipboardList, UsersRound, UserRoundCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useActivities } from '../../context/ActivityContext'
@@ -11,16 +12,19 @@ const managementLinks = [
 ]
 
 export function AdminDashboard() {
-  const { volunteers, ready: volunteersReady } = useVolunteers()
-  const { members } = useMembers()
-  const { activities } = useActivities()
+  const { volunteers, ready: volunteersReady, error: volunteerError, refreshVolunteers } = useVolunteers()
+  const { members, applicationsReady, refreshApplications } = useMembers()
+  const { activities, ready: activitiesReady, error: activitiesError } = useActivities()
+
+  useEffect(() => { void refreshVolunteers() }, [])
+  useEffect(() => { void refreshApplications() }, [])
 
   return <section className="admin-dashboard" aria-labelledby="admin-dashboard-title">
     <div className="admin-page-heading"><div className="eyebrow"><span/> ADMINISTRATION</div><h1 id="admin-dashboard-title">Dashboard</h1><p>Manage Anbinum Trust website registrations and activity content.</p></div>
     <div className="admin-dashboard-stats">
-      <article><span><UsersRound size={18}/></span><strong>{volunteersReady ? volunteers.length : '—'}</strong><small>Volunteers</small></article>
-      <article><span><UserRoundCheck size={18}/></span><strong>{members.filter(member => member.status === 'Pending Approval').length}</strong><small>Pending memberships</small></article>
-      <article><span><Activity size={18}/></span><strong>{activities.length}</strong><small>Activities</small></article>
+      <article><span><UsersRound size={18}/></span><strong>{volunteersReady && !volunteerError ? volunteers.length : '—'}</strong><small>Volunteers</small></article>
+      <article><span><UserRoundCheck size={18}/></span><strong>{applicationsReady ? members.filter(member => member.status === 'Pending Approval').length : '—'}</strong><small>Pending memberships</small></article>
+      <article><span><Activity size={18}/></span><strong>{activitiesReady && !activitiesError ? activities.length : '—'}</strong><small>Activities</small></article>
     </div>
     <div className="admin-dashboard-grid">{managementLinks.map(({ to, title, description, icon: Icon }) => <Link className="admin-dashboard-card" key={to} to={to}><span className="admin-dashboard-icon"><Icon size={20}/></span><h2>{title}</h2><p>{description}</p><span className="admin-dashboard-link">Open section <ArrowUpRight size={15}/></span></Link>)}</div>
   </section>

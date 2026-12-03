@@ -12,12 +12,18 @@ const adminLinks = [
 
 export function AdminNavbar({ onLogout }: { onLogout: () => Promise<void> }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const location = useLocation()
   const navigate = useNavigate()
 
   async function handleLogout() {
-    await onLogout()
-    navigate('/admin', { replace: true })
+    setLogoutError('')
+    try {
+      await onLogout()
+      navigate('/admin', { replace: true })
+    } catch (issue) {
+      setLogoutError(issue instanceof TypeError ? 'Could not connect to the logout server. Try again.' : issue instanceof Error ? issue.message : 'Unable to log out. Try again.')
+    }
   }
 
   useEffect(() => setMenuOpen(false), [location.pathname])
@@ -36,6 +42,7 @@ export function AdminNavbar({ onLogout }: { onLogout: () => Promise<void> }) {
         <span className="admin-nav-divider" aria-hidden="true"/>
         <Link className="admin-nav-link admin-nav-exit" to="/"><ArrowUpRight size={15}/>Back to Website</Link>
         <button className="admin-nav-link admin-nav-logout" type="button" onClick={handleLogout} aria-label="Log out of the admin panel"><LogOut size={15}/>Logout</button>
+        {logoutError && <span className="admin-logout-error" role="alert">{logoutError}</span>}
       </nav>
     </div>
   </header>

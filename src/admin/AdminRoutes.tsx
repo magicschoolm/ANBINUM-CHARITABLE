@@ -9,28 +9,41 @@ import { AdminVolunteerManagement } from './pages/VolunteerManagement'
 
 export function AdminRoutes() {
   const pathname = useLocation().pathname.replace(/\/+$/, '') || '/admin'
-  const [authenticated, setAuthenticated] = useState(false)
-  const [checking, setChecking] = useState(true)
+  const [authState, setAuthState] = useState<'checking' | 'authenticated' | 'unauthenticated' | 'error'>('checking')
+  const [authError, setAuthError] = useState('')
 
-  useEffect(() => {
-    let active = true
-    fetch('/api/admin/session', { credentials: 'same-origin', cache: 'no-store' })
-      .then(async response => {
-        const result = await response.json() as { authenticated?: boolean }
-        if (active) setAuthenticated(response.ok && result.authenticated === true)
+  async function verifySession() {
+    setAuthState('checking')
+    setAuthError('')
+    try {
+      const response = await fetch('https://anbinumcharitable-api.anbinum-charity.workers.dev/api/admin/me', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
       })
-      .catch(() => { if (active) setAuthenticated(false) })
-      .finally(() => { if (active) setChecking(false) })
-    return () => { active = false }
-  }, [])
-
-  async function logout() {
-    await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined)
-    setAuthenticated(false)
+      if (response.status === 401 || response.status === 403) {
+        setAuthState('unauthenticated')
+        return
+      }
+      if (!response.ok) throw new Error('The server could not verify your admin session. Please try again.')
+      const result = await response.json().catch(() => null) as { success?: boolean } | null
+      if (result?.success === false) {
+        setAuthState('unauthenticated')
+        return
+      }
+      setAuthState('authenticated')
+    } catch (issue) {
+      setAuthError(issue instanceof TypeError ? 'Could not connect to the session server. Check your connection and try again.' : issue instanceof Error ? issue.message : 'Unable to verify your admin session.')
+      setAuthState('error')
+    }
   }
 
-  if (checking) return <div className="admin-auth-loading" role="status">Checking admin session…</div>
-  if (!authenticated) return <AdminLogin onAuthenticated={() => setAuthenticated(true)}/>
+  useEffect(() => { void verifySession() }, [])
+
+  if (authState === 'checking') return <div className="admin-auth-loading" role="status">Checking admin session…</div>
+  if (authState === 'error') return <main className="admin-auth-error-page"><section role="alert"><h1>Session check failed</h1><p>{authError}</p><button type="button" onClick={() => void verifySession()}>Try again</button></section></main>
+  if (authState === 'unauthenticated') return <AdminLogin onAuthenticated={() => setAuthState('authenticated')}/>
 
   let page
 
@@ -42,5 +55,19 @@ export function AdminRoutes() {
     default: page = <AdminDashboard/>
   }
 
-  return <AdminLayout onLogout={logout}>{page}</AdminLayout>
+  return <AdminLayout onLogout={async () => {
+    const response = await fetch('https://anbinumcharitable-api.anbinum-charity.workers.dev/api/admin/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    if (response.status === 401 || response.status === 403) {
+      setAuthState('unauthenticated')
+      return
+    }
+    if (!response.ok) throw new Error('The server could not log you out. Please try again.')
+    const result = await response.json().catch(() => null) as { success?: boolean } | null
+    if (result?.success === false) throw new Error('The server could not log you out. Please try again.')
+    setAuthState('unauthenticated')
+  }}>{page}</AdminLayout>
 }

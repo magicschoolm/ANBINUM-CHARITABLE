@@ -1,8 +1,37 @@
+# Installed dependencies
 node_modules/
+
+# Vite production output
 dist/
+
+# Vercel local project state
+.vercel/
+
+# Local environment and secret files
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# npm and other debug logs
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# TypeScript incremental build metadata and local temporary files
+*.tsbuildinfo
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Operating system files
 .DS_Store
 Thumbs.db
+Desktop.ini

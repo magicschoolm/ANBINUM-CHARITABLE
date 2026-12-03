@@ -74,6 +74,12 @@
 .admin-nav-exit{color:#806b3e}
 .admin-nav-logout{color:#8c5149;background:transparent;border:0;font:inherit;cursor:pointer}
 .admin-auth-loading{min-height:100vh;display:grid;place-items:center;background:#f8f7f2;color:#687481;font-size:13px}
+.admin-auth-error-page{min-height:100vh;padding:24px;display:grid;place-items:center;background:#f8f7f2;color:var(--ink)}
+.admin-auth-error-page section{width:min(460px,100%);padding:32px;background:#fffdf9;border:1px solid #e9e3d5;box-shadow:0 20px 65px #182e4212}
+.admin-auth-error-page h1{margin:0 0 9px;color:var(--navy);font-family:var(--serif);font-size:30px;font-weight:500}
+.admin-auth-error-page p{margin:0 0 20px;color:#74808b;font-size:12px;line-height:1.6}
+.admin-auth-error-page button{min-height:40px;padding:0 16px;border:0;background:var(--navy);color:white;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.admin-logout-error{padding:8px 10px;color:#9e3d32;font-size:10px;line-height:1.5}
 .admin-login-shell{min-height:100vh;padding:30px 18px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#eee7d7 0,transparent 45%),#f8f7f2;color:var(--ink)}
 .admin-login-panel{width:min(440px,100%);padding:38px;background:#fffdf9;border:1px solid #e9e3d5;box-shadow:0 20px 65px #182e4212}
 .admin-login-brand{display:flex;align-items:center;gap:11px;margin-bottom:44px;color:var(--navy)}
