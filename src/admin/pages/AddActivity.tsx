@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Check, Clock3, Trash2, Upload, X } from 'lucide-react'
+import { Check, Clock3, Upload, X } from 'lucide-react'
 import { useActivities } from '../../context/ActivityContext'
 import type { Activity, ActivityInput, ActivityImage } from '../../services/activityService'
 
