@@ -1,4 +1,4 @@
-const API_BASE_URL = 'https://anbinumcharitable-api.anbinum-charity.workers.dev'
+export const API_BASE_URL = 'https://anbinumcharitable-api.anbinum-charity.workers.dev'
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response

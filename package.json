@@ -6,9 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "build:worker": "esbuild worker.txt --loader:.txt=js --bundle --platform=browser --format=esm --outfile=worker-dist/worker.js",
+    "preview": "vite preview",
+    "generate:vapid-keys": "node scripts/generate-vapid-keys.mjs"
   },
   "dependencies": {
+    "@portable/web-push": "^0.2.0",
     "framer-motion": "^11.11.17",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
@@ -20,6 +23,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "esbuild": "^0.21.5",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "typescript": "~5.6.2",

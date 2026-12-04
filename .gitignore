@@ -3,6 +3,7 @@ node_modules/
 
 # Vite production output
 dist/
+/worker-dist/
 
 # Vercel local project state
 .vercel/

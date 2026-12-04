@@ -1,0 +1,19 @@
+{
+  "id": "/admin",
+  "name": "Anbinum Charitable Trust Admin",
+  "short_name": "Anbinum Admin",
+  "description": "Admin app for Anbinum Charitable Trust",
+  "start_url": "/admin",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f5ec",
+  "theme_color": "#f8f5ec",
+  "icons": [
+    {
+      "src": "/anbinum-logo.jpeg",
+      "sizes": "577x577",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

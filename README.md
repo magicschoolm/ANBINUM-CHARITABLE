@@ -22,3 +22,31 @@ Create a production build with `npm run build`; preview it with `npm run preview
 Volunteer, membership, and activity content are managed through the Anbinum Cloudflare Worker API. Admin operations use the API with the admin session cookie. Activity images are uploaded to the Worker as files and served from their returned public URLs. Public member profiles come from the API and are limited to approved profiles enabled for public display. Contact submissions retain their existing browser-local flow. Profile photos selected for membership applications are resized in the browser before submission.
 
 No donation payments, tax deductibility, 80G or 12A approval are represented by this site.
+
+## Admin PWA push notifications
+
+The admin panel registers one root-scoped service worker and automatically registers the logged-in admin's browser subscription after notification permission is granted. Volunteer and membership submissions send generic notifications to the distinct endpoints in `admin_push_subscriptions`; applicant details are never included in push payloads.
+
+Generate a VAPID key pair locally when preparing a deployment:
+
+```bash
+npm run generate:vapid-keys
+```
+
+Keep the generated private key out of this repository. Bundle the Worker source with:
+
+```bash
+npm run build:worker
+```
+
+This writes `worker-dist/worker.js`; deploy it through the existing Cloudflare Worker deployment procedure. Configure these Worker secrets (the commands prompt for values):
+
+```bash
+wrangler secret put VAPID_PUBLIC_KEY
+wrangler secret put VAPID_PRIVATE_KEY
+wrangler secret put VAPID_SUBJECT
+```
+
+For local production builds, `.env.production.local` contains only `VITE_VAPID_PUBLIC_KEY`; it is generated from the public key and is ignored by Git. `.env.vapid.local` is not loaded by Vite and must never be renamed to a Vite-loaded env file because it contains the Worker private key. Vite exposes only the `VITE_`-prefixed public key to frontend code.
+
+For Vercel, open **Project → Settings → Environment Variables** and add `VITE_VAPID_PUBLIC_KEY` with the public key value for Production (and Preview/Development if those environments need push). Redeploy so Vite embeds the new public value in that build. Do not add `VAPID_PRIVATE_KEY` to Vercel or any `VITE_` variable. The Worker reads `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` from its runtime environment; `VAPID_SUBJECT` should be a contact URI such as `mailto:anbinum.charity@gmail.com`. These Worker values are intentionally not set by this repository. No database migration is needed; the implementation uses the existing `admin_push_subscriptions` table.
