@@ -217,8 +217,8 @@ export function VolunteerPage() {
       await addVolunteer({ fullName, email, mobile, city, availability: [selectedAvailability], preferredActivities, message })
       form.reset()
       setSubmitted(true)
-    } catch {
-      setError(ta ? 'பதிவைச் சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.' : 'We could not save your registration. Please try again.')
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : ta ? 'பதிவைச் சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.' : 'We could not save your registration. Please try again.')
     } finally {
       submissionLock.current = false
       setIsSubmitting(false)
