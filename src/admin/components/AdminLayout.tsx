@@ -7,7 +7,7 @@ export function AdminLayout({ children, onLogout }: { children: ReactNode; onLog
   return <div className="admin-page">
     <AdminNavbar onLogout={onLogout}/>
     <main className="admin-main">
-      <AdminPushNotifications/>
+      <AdminPushNotifications />
       {children}
     </main>
   </div>

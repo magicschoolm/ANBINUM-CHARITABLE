@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { AdminLogin } from './components/AdminLogin'
 import { AdminLayout } from './components/AdminLayout'
 import { AddActivity } from './pages/AddActivity'
+import { AdminGallery } from './pages/AdminGallery'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { MembershipApplications } from './pages/MembershipApplications'
 import { AdminVolunteerManagement } from './pages/VolunteerManagement'
@@ -51,6 +52,7 @@ export function AdminRoutes() {
     case '/admin': page = <AdminDashboard/>; break
     case '/admin/volunteers': page = <AdminVolunteerManagement/>; break
     case '/admin/activities': page = <AddActivity/>; break
+    case '/admin/gallery': page = <AdminGallery/>; break
     case '/admin/membership-applications': page = <MembershipApplications/>; break
     default: page = <AdminDashboard/>
   }

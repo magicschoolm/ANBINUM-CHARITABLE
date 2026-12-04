@@ -7,6 +7,7 @@ const adminLinks = [
   { to: '/admin', label: 'Dashboard', end: true },
   { to: '/admin/volunteers', label: 'Volunteer Management' },
   { to: '/admin/activities', label: 'Add an Activity' },
+  { to: '/admin/gallery', label: 'Gallery' },
   { to: '/admin/membership-applications', label: 'Membership Applications' }
 ]
 

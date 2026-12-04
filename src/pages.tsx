@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowDown, ArrowRight, ArrowUpRight, HeartPulse, HandHeart, UsersRound, Leaf, Baby, Accessibility, Sprout, Search, X, ChevronLeft, ChevronRight, ShieldCheck, Sparkles, MapPin, Clock3, HeartHandshake, Quote, Mail, Phone, Instagram, MessageCircle, Utensils, GraduationCap, Heart, CheckCircle2, BookOpen, Scale, Trophy, CloudLightning, Palette, BriefcaseBusiness, Plus, Minus } from 'lucide-react'
