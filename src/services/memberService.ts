@@ -1,4 +1,4 @@
-import { apiRequest } from './api'
+﻿import { apiRequest } from './api'
 
 export type MemberStatus = 'Approved' | 'Pending Approval' | 'Rejected'
 
@@ -9,14 +9,15 @@ export type Member = {
   mobile: string
   age: number
   city: string
+  occupation: 'Student' | 'Working' | 'Retired' | ''
   photo: string
   status: MemberStatus
   publicDisplay: boolean
   joinedAt: string
 }
 
-export type NewMember = Omit<Member, 'id' | 'status' | 'joinedAt' | 'publicDisplay'>
-export type MemberChanges = Partial<Pick<Member, 'name' | 'email' | 'mobile' | 'age' | 'city' | 'photo' | 'status' | 'publicDisplay'>>
+export type NewMember = Omit<Member, 'id' | 'status' | 'joinedAt' | 'publicDisplay' | 'photo'>
+export type MemberChanges = Partial<Pick<Member, 'name' | 'email' | 'mobile' | 'age' | 'city' | 'occupation' | 'photo' | 'status' | 'publicDisplay'>>
 
 type ApiMember = {
   id: string | number
@@ -25,6 +26,7 @@ type ApiMember = {
   mobile: string
   age: number
   city: string | null
+  occupation?: 'Student' | 'Working' | 'Retired' | null
   photo_url?: string | null
   status: MemberStatus
   public_display?: boolean | 0 | 1
@@ -40,6 +42,7 @@ function fromApi(row: ApiMember): Member {
     mobile: row.mobile,
     age: Number(row.age),
     city: row.city || '',
+    occupation: row.occupation || '',
     photo: row.photo_url || '',
     status: row.status,
     publicDisplay: row.public_display === true || row.public_display === 1,
@@ -66,7 +69,7 @@ export async function addMember(input: NewMember): Promise<void> {
       mobile: input.mobile,
       age: input.age,
       city: input.city,
-      photo_url: input.photo
+      occupation: input.occupation,
     })
   })
 }
@@ -80,6 +83,7 @@ export async function updateMember(id: string, changes: MemberChanges): Promise<
       ...(changes.mobile !== undefined ? { mobile: changes.mobile } : {}),
       ...(changes.age !== undefined ? { age: changes.age } : {}),
       ...(changes.city !== undefined ? { city: changes.city } : {}),
+      ...(changes.occupation !== undefined ? { occupation: changes.occupation } : {}),
       ...(changes.photo !== undefined ? { photo_url: changes.photo } : {}),
       ...(changes.status !== undefined ? { status: changes.status } : {}),
       ...(changes.publicDisplay !== undefined ? { public_display: changes.publicDisplay } : {})

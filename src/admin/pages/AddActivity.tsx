@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Check, Clock3, Upload, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Clock3, Upload, X } from 'lucide-react'
 import { useActivities } from '../../context/ActivityContext'
 import type { Activity, ActivityInput, ActivityImage } from '../../services/activityService'
 
@@ -9,6 +9,7 @@ const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const maxImageSize = 5 * 1024 * 1024
 
 export function AddActivity() {
+  const pageSize = 10
   const { activities, ready, error, refreshActivities, createActivity, updateActivity, deleteActivity, uploadImage, updateImagePosition, deleteImage } = useActivities()
   const [form, setForm] = useState<ActivityInput>(emptyActivity)
   const [activityId, setActivityId] = useState<number | null>(null)
@@ -18,7 +19,12 @@ export function AddActivity() {
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const [busyImageId, setBusyImageId] = useState<number | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
   const inputRef = useRef<HTMLInputElement>(null)
+  const pageCount = Math.max(1, Math.ceil(activities.length / pageSize))
+  const visibleActivities = activities.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
+  useEffect(() => { if (currentPage > pageCount) setCurrentPage(pageCount) }, [currentPage, pageCount])
 
   useEffect(() => () => { previewUrls.current.forEach(url => URL.revokeObjectURL(url)) }, [])
 
@@ -179,6 +185,6 @@ export function AddActivity() {
       <label>Description<textarea required rows={4} value={form.description} onChange={event => setForm(current => ({ ...current, description: event.target.value }))}/></label>
       <div className="application-buttons"><button className="button button-dark" disabled={saving || !ready}><Check size={15}/>{saving ? 'Saving…' : activityId !== null ? 'Save changes' : 'Publish activity'}</button>{activityId !== null && <button type="button" className="button button-outline" disabled={saving} onClick={resetForm}>Cancel edit</button>}</div>
     </form>
-    {!ready ? <div className="admin-empty"><Clock3 size={22}/><p>Loading activities…</p></div> : error ? <div className="admin-empty" role="alert"><h2>Could not load activities</h2><p>{error}</p><button type="button" className="text-link" onClick={() => void refreshActivities()}>Try again</button></div> : activities.length ? <div className="admin-activity-list">{activities.map(activity => <article className="admin-activity-item" key={activity.id}>{activity.images[0] ? <img src={activity.images[0].imageUrl} alt=""/> : <div className="admin-activity-image-empty"/>}<div><h2>{activity.title}</h2><p>{activity.category} · {activity.images.length} image{activity.images.length === 1 ? '' : 's'}</p></div><button className="text-link" type="button" onClick={() => selectActivity(activity)}>Edit</button><button className="text-link admin-delete" type="button" disabled={saving} onClick={() => void removeActivity(activity.id)}>Delete</button></article>)}</div> : <div className="admin-empty"><p>No activities have been published yet.</p></div>}
+    {!ready ? <div className="admin-empty"><Clock3 size={22}/><p>Loading activities…</p></div> : error ? <div className="admin-empty" role="alert"><h2>Could not load activities</h2><p>{error}</p><button type="button" className="text-link" onClick={() => void refreshActivities()}>Try again</button></div> : activities.length ? <><div className="admin-activity-list">{visibleActivities.map(activity => <article className="admin-activity-item" key={activity.id}>{activity.images[0] ? <img src={activity.images[0].imageUrl} alt=""/> : <div className="admin-activity-image-empty"/>}<div><h2>{activity.title}</h2><p>{activity.category} · {activity.images.length} image{activity.images.length === 1 ? '' : 's'}</p></div><button className="text-link" type="button" onClick={() => selectActivity(activity)}>Edit</button><button className="text-link admin-delete" type="button" disabled={saving} onClick={() => void removeActivity(activity.id)}>Delete</button></article>)}</div><nav className="admin-list-pagination" aria-label="Activity pages"><span>Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activities.length)} of {activities.length}</span><div><button type="button" disabled={currentPage === 1} onClick={() => setCurrentPage(page => Math.max(1, page - 1))}><ChevronLeft size={15}/>Previous</button><span>Page {currentPage} of {pageCount}</span><button type="button" disabled={currentPage === pageCount} onClick={() => setCurrentPage(page => Math.min(pageCount, page + 1))}>Next<ChevronRight size={15}/></button></div></nav></> : <div className="admin-empty"><p>No activities have been published yet.</p></div>}
   </section>
 }
