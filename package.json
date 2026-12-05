@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node scripts/generate-sitemap.mjs && vite build",
     "build:worker": "esbuild worker.txt --loader:.txt=js --bundle --platform=browser --format=esm --outfile=worker-dist/worker.js",
     "preview": "vite preview",
     "generate:vapid-keys": "node scripts/generate-vapid-keys.mjs"

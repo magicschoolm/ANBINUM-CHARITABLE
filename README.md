@@ -1,7 +1,7 @@
 # Anbinum Charitable Trust
 
 Bilingual English and Tamil charitable trust website built with React, TypeScript, Vite, Tailwind CSS, React Router, Lucide and Framer Motion.
-
+![alt text](<Screenshot 2026-12-03 140415.png>)
 ## Run locally
 
 ```bash
