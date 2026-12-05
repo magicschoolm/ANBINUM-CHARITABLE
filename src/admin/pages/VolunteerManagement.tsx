@@ -73,6 +73,10 @@ export function AdminVolunteerManagement() {
       setFeedback('Allow pop-ups to create the PDF. Then choose “Save as PDF” in the print dialog.')
       return
     }
+    printWindow.onload = () => {
+      printWindow.focus()
+      printWindow.print()
+    }
 
     const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -88,15 +92,10 @@ export function AdminVolunteerManagement() {
       <td>${escapeHtml(formatRegistrationDate(volunteer.registeredAt))}</td>
     </tr>`).join('')
 
-    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Anbinum Trust - Volunteer Registrations</title>
-      <style>
-        body{font:12px Arial,sans-serif;color:#182e4d;padding:24px}h1{font:34px Georgia,serif;margin:0 0 8px}p{color:#667487;margin:0 0 20px}
-        table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border:1px solid #d9dfe5;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2efe7;font-size:10px;text-transform:uppercase;letter-spacing:.04em}tr{break-inside:avoid}
-        @media print{body{padding:12mm}@page{size:landscape;margin:0}}
-      </style></head><body><h1>Anbinum Trust - Volunteer Registrations</h1>
+    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Anbinum Trust - Volunteer Registrations</title><link rel="stylesheet" href="/volunteer-print.css"></head><body><h1>Anbinum Trust - Volunteer Registrations</h1>
       <p>Anbinum Charitable Trust · ${matchingVolunteers.length} ${matchingVolunteers.length === 1 ? 'record' : 'records'} · Generated ${escapeHtml(new Date().toLocaleString())}</p>
       <table><thead><tr><th>S.No.</th><th>Full Name</th><th>Email</th><th>Mobile</th><th>City</th><th>Occupation</th><th>Availability</th><th>Registration Date</th></tr></thead><tbody>${rows}</tbody></table>
-      <script>window.addEventListener('load',()=>{window.print()})</script></body></html>`)
+      </body></html>`)
     printWindow.document.close()
   }
 
