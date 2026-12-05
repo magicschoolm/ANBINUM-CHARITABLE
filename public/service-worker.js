@@ -21,9 +21,17 @@ self.addEventListener('push', event => {
 
   const notification = NOTIFICATIONS[payload?.type]
   if (!notification) return
+  const applicantName = typeof payload.applicantName === 'string'
+    ? payload.applicantName.trim().slice(0, 100)
+    : ''
+  const body = applicantName
+    ? payload.type === 'volunteer_submission'
+      ? `${applicantName} submitted a volunteer interest form. Tap to view.`
+      : `${applicantName} submitted a membership application. Tap to view.`
+    : notification.body
 
   event.waitUntil(self.registration.showNotification(notification.title, {
-    body: notification.body,
+    body,
     icon: '/anbinum-logo.jpeg',
     badge: '/anbinum-logo.jpeg',
     data: { type: payload.type, url: notification.url },
