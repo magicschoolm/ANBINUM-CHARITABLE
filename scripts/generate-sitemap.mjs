@@ -8,7 +8,6 @@ const publicPages = [
   { path: '/mission', priority: '0.8' },
   { path: '/activities', priority: '0.9' },
   { path: '/gallery', priority: '0.7' },
-  { path: '/members', priority: '0.7' },
   { path: '/volunteer', priority: '0.7' },
   { path: '/donate', priority: '0.7' },
   { path: '/contact', priority: '0.7' },

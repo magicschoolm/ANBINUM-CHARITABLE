@@ -6,7 +6,7 @@ import { ActivityProvider } from './context/ActivityContext'
 import { VolunteerProvider } from './context/VolunteerContext'
 import { Footer, MemberModal, Navbar } from './components/layout'
 import { AdminRoutes } from './admin/AdminRoutes'
-import { AboutPage, ActivitiesPage, ContactPage, DonatePage, GalleryPage, HomePage, MembersPage, MissionPage, NotFoundPage, PrivacyPage, VolunteerPage } from './pages'
+import { AboutPage, ActivitiesPage, ContactPage, DonatePage, GalleryPage, HomePage, MissionPage, NotFoundPage, PrivacyPage, VolunteerPage } from './pages'
 import { BloodConnectPage, BloodDonorRegistrationPage, BloodRequestPage } from './BloodConnectPage'
 
 function AppContent() {
@@ -24,7 +24,6 @@ function AppContent() {
       <Route path="/activities" element={<ActivitiesPage/>}/>
       <Route path="/activities/:activityId" element={<ActivitiesPage/>}/>
       <Route path="/gallery" element={<GalleryPage/>}/>
-      <Route path="/members" element={<MembersPage {...pageProps}/>}/>
       <Route path="/volunteer" element={<VolunteerPage/>}/>
       <Route path="/donate" element={<DonatePage/>}/>
       <Route path="/contact" element={<ContactPage/>}/>

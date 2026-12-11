@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { ArrowRight, HeartPulse, MapPin, UsersRound } from 'lucide-react'
+import { ArrowRight, HeartPulse, MapPin, UsersRound, Phone, MessageCircle, Instagram } from 'lucide-react'
 import { apiRequest } from './services/api'
 
 type District = { state: string; district: string }
@@ -17,8 +17,17 @@ function BloodNav() {
   </nav>
 }
 
-function BloodHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
-  return <header className="blood-connect-heading"><span className="blood-kicker"><HeartPulse size={15}/>{eyebrow}</span><h1>{title}</h1><p>{description}</p></header>
+function BloodHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description?: string }) {
+  return <header className="blood-connect-heading"><span className="blood-kicker"><HeartPulse size={15}/>{eyebrow}</span><h1>{title}</h1>{description && <p>{description}</p>}</header>
+}
+
+function BloodEmergencyContact() {
+  return <aside className="blood-emergency-contact" aria-label="Emergency blood support contact">
+    <p><strong>Emergency need?</strong><span>Reach our support team</span></p>
+    <a href="tel:+916380691783" aria-label="Call emergency blood support" title="Call"><Phone size={18}/></a>
+    <a href="https://wa.me/916380691783" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp emergency blood support" title="WhatsApp"><MessageCircle size={18}/></a>
+    <a href="https://www.instagram.com/anbinum/" target="_blank" rel="noopener noreferrer" aria-label="Open Anbinum Trust on Instagram" title="Instagram"><Instagram size={18}/></a>
+  </aside>
 }
 
 export function BloodConnectHomeSection() {
@@ -57,7 +66,7 @@ export function BloodConnectPage() {
     <div className="blood-connect-directory container">
       <BloodNav/>
       
-      <BloodHeading eyebrow="COMMUNITY BLOOD SUPPORT" title="Find available blood donors" description="Check availability by blood group and location. Public results show availability counts only, never donor contact details."/>
+      <BloodHeading eyebrow="COMMUNITY BLOOD SUPPORT" title="Find available blood donors"/>
       <section className="blood-search-panel" aria-labelledby="blood-search-title">
         <h2 id="blood-search-title">Search donor availability</h2>
         <form className="blood-directory-filters" onSubmit={searchDonors}>
@@ -68,6 +77,7 @@ export function BloodConnectPage() {
           <button className="blood-directory-search-button" type="submit" disabled={loading || !districtData.districts.length}>{loading ? 'Searching…' : 'Search'}<ArrowRight size={16}/></button>
         </form>
       </section>
+      <BloodEmergencyContact/>
 
       <section className="blood-search-results" aria-labelledby="blood-results-title">
         <div className="blood-results-heading"><h2 id="blood-results-title">Search results</h2>{availability && <label className="blood-results-search">Search results<input aria-label="Search result districts" value={searchText} onChange={event => { setSearchText(event.target.value); setPage(1) }} placeholder="Search district"/></label>}</div>
@@ -116,7 +126,7 @@ function BloodSubmissionPage({ kind }: { kind: 'donor' | 'request' }) {
     finally { setBusy(false) }
   }
 
-  return <div className="blood-connect-page"><main className="blood-connect-subpage container"><BloodNav/><BloodHeading eyebrow={isDonor ? 'DONOR REGISTRATION' : 'BLOOD REQUEST'} title={isDonor ? 'Register as a blood donor' : 'Request blood'} description={isDonor ? 'A willing donor can help someone in need. Your contact details are private and visible only to authorized trust admins.' : 'Share the request details so the trust can review it and check local availability.'}/>
+  return <div className="blood-connect-page"><main className="blood-connect-subpage container"><BloodNav/><BloodHeading eyebrow={isDonor ? 'DONOR REGISTRATION' : 'BLOOD REQUEST'} title={isDonor ? 'Register as a blood donor' : 'Request blood'}/>
     <section className="blood-subpage-panel"><div className="blood-panel-heading"><span className="blood-icon">{isDonor ? <UsersRound/> : <HeartPulse/>}</span><div><h2>{isDonor ? 'Donor information' : 'Patient and hospital information'}</h2><p>{isDonor ? 'Fields marked required are needed to register.' : 'New requests are submitted with open status for admin review.'}</p></div></div>
       {districtError && <p className="blood-feedback error" role="alert">{districtError}</p>}
       <form className="blood-form-grid" onSubmit={event => void submit(event)}>
