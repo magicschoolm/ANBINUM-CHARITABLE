@@ -7,6 +7,7 @@ import { AdminGallery } from './pages/AdminGallery'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { MembershipApplications } from './pages/MembershipApplications'
 import { AdminVolunteerManagement } from './pages/VolunteerManagement'
+import { BloodConnect } from './pages/BloodConnect'
 
 export function AdminRoutes() {
   const pathname = useLocation().pathname.replace(/\/+$/, '') || '/admin'
@@ -54,6 +55,7 @@ export function AdminRoutes() {
     case '/admin/activities': page = <AddActivity/>; break
     case '/admin/gallery': page = <AdminGallery/>; break
     case '/admin/membership-applications': page = <MembershipApplications/>; break
+    case '/admin/blood-connect': page = <BloodConnect/>; break
     default: page = <AdminDashboard/>
   }
 

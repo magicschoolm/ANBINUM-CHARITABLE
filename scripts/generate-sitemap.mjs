@@ -12,6 +12,9 @@ const publicPages = [
   { path: '/volunteer', priority: '0.7' },
   { path: '/donate', priority: '0.7' },
   { path: '/contact', priority: '0.7' },
+  { path: '/blood-connect', priority: '0.7' },
+  { path: '/blood-connect/register', priority: '0.6' },
+  { path: '/blood-connect/request', priority: '0.6' },
   { path: '/privacy', priority: '0.3' },
 ]
 

@@ -8,6 +8,16 @@ const NOTIFICATIONS = {
     title: 'New Membership Application',
     body: 'A new membership application has been received. Tap to view.',
     url: '/admin/membership-applications'
+  },
+  blood_request_submission: {
+    title: 'New Blood Request',
+    body: 'A blood request has been received. Tap to view.',
+    url: '/admin/blood-connect'
+  },
+  blood_donor_submission: {
+    title: 'New Blood Donor Registration',
+    body: 'Someone has registered as a blood donor. Tap to review.',
+    url: '/admin/blood-connect'
   }
 }
 
@@ -42,7 +52,7 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   const path = NOTIFICATIONS[event.notification.data?.type]?.url || event.notification.data?.url
-  const destination = path === '/admin/volunteers' || path === '/admin/membership-applications' ? path : '/admin'
+  const destination = path === '/admin/volunteers' || path === '/admin/membership-applications' || path === '/admin/blood-connect' ? path : '/admin'
   const target = new URL(destination, self.location.origin).href
 
   event.waitUntil((async () => {

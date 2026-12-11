@@ -37,12 +37,24 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://anbinum.org/blood-connect</loc>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://anbinum.org/blood-connect/register</loc>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://anbinum.org/blood-connect/request</loc>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://anbinum.org/privacy</loc>
     <priority>0.3</priority>
   </url>
   <url>
     <loc>https://anbinum.org/activities/3</loc>
-    <lastmod>2026-12-04</lastmod>
+    <lastmod>2026-12-07</lastmod>
     <priority>0.6</priority>
   </url>
 </urlset>
