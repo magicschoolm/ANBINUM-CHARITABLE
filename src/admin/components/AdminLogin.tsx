@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import trustLogo from '../../assets/logo/anbinum_logo.jpeg'
+const trustLogo = '/anbinum-logo.webp'
 
 export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void }) {
   const navigate = useNavigate()

@@ -42,8 +42,8 @@ self.addEventListener('push', event => {
 
   event.waitUntil(self.registration.showNotification(notification.title, {
     body,
-    icon: '/anbinum-logo.jpeg',
-    badge: '/anbinum-logo.jpeg',
+    icon: '/anbinum-logo.webp',
+    badge: '/anbinum-logo.webp',
     data: { type: payload.type, url: notification.url },
     renotify: false
   }))

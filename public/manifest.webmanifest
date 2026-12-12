@@ -10,9 +10,9 @@
   "theme_color": "#f8f5ec",
   "icons": [
     {
-      "src": "/anbinum-logo.jpeg",
+      "src": "/anbinum-logo.webp",
       "sizes": "577x577",
-      "type": "image/jpeg",
+      "type": "image/webp",
       "purpose": "any"
     }
   ]

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { ArrowRight, HeartPulse, MapPin, UsersRound, Phone, MessageCircle, Instagram } from 'lucide-react'
+import { ArrowRight, HeartPulse, MapPin, UsersRound, Phone, MessageCircle, Instagram, ClipboardCheck, Stethoscope } from 'lucide-react'
 import { apiRequest } from './services/api'
 
 type District = { state: string; district: string }
@@ -85,6 +85,30 @@ export function BloodConnectPage() {
         {availability && <div className="blood-results-summary"><strong>{availability.availableDonors}</strong> available donor{availability.availableDonors === 1 ? '' : 's'} found across this district and configured nearby districts.</div>}
         {availability && rows.length > 0 ? <><div className="blood-results-table-wrap"><table className="blood-results-table"><thead><tr><th>S.No.</th><th>District</th><th>Blood group</th><th>Availability</th><th>Action</th></tr></thead><tbody>{visibleRows.map((item, index) => <tr key={`${item.district}-${item.nearby}`}><td>{(page - 1) * pageSize + index + 1}</td><td>{item.district}{item.nearby && <small className="blood-nearby-tag">Nearby district</small>}</td><td>{formValues.group}</td><td>{item.count} donor{item.count === 1 ? '' : 's'}</td><td><Link to="/blood-connect/request" className="blood-result-action">Request blood<ArrowRight size={14}/></Link></td></tr>)}</tbody></table></div><div className="blood-results-pagination"><span>Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, rows.length)} of {rows.length} districts</span><div><button type="button" disabled={page === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page === pageCount} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button></div></div></> : availability ? <div className="blood-results-empty"><MapPin size={30}/><p>No configured nearby districts or matching availability were found.</p></div> : !error && <div className="blood-results-empty"><MapPin size={30}/><p>Select a blood group and location to see availability.</p></div>}
         {availability && <p className="blood-result-disclaimer">{availability.disclaimer}</p>}
+      </section>
+      <section className="blood-information-section" aria-labelledby="blood-info-title">
+        <header className="blood-info-heading"><span className="blood-kicker">DONATE SAFELY · GIVE VOLUNTARILY</span><h2 id="blood-info-title">A simple gift can make a meaningful difference.</h2><p>Learn the general whole-blood donation requirements, how often you may donate, and what to expect. A licensed blood centre makes the final eligibility decision.</p></header>
+        <div className="blood-info-overview">
+          <figure className="blood-information-image"><img src="/blood_connect.jpg" alt="Illustration of hands holding a heart with a blood donation line" loading="lazy"/><figcaption>Blood donation is voluntary. Donor health and recipient safety come first.</figcaption></figure>
+          <div className="blood-eligibility-card" aria-labelledby="blood-eligibility-title">
+            <div className="blood-eligibility-title"><span><ClipboardCheck size={20}/></span><div><span className="blood-kicker">WHO MAY DONATE?</span><h3 id="blood-eligibility-title">Whole-blood requirements in India</h3></div></div>
+            <div className="blood-eligibility-table-wrap"><table className="blood-eligibility-table"><tbody>
+              <tr><th scope="row">Age</th><td>18–60 for a first-time donor; up to 65 for repeat donors.</td></tr>
+              <tr><th scope="row">Weight</th><td>At least 45 kg for 350 mL; over 55 kg for 450 mL.</td></tr>
+              <tr><th scope="row">Haemoglobin</th><td>At least 12.5 g/dL for whole-blood donation.</td></tr>
+              <tr><th scope="row">How often</th><td>At least 90 days between whole-blood donations for men, and 120 days for women.</td></tr>
+              <tr><th scope="row">Health check</th><td>Must be well on the day and pass the blood centre’s medical-history and physical screening.</td></tr>
+            </tbody></table></div>
+            <p className="blood-eligibility-caveat">These are general criteria from India’s e-RaktKosh 2025 donor-selection guidance. Illness, medicines, recent procedures, pregnancy and other factors may affect eligibility or require deferral. Blood-centre staff make the final decision.</p>
+          </div>
+        </div>
+
+        <section className="blood-donation-process" aria-labelledby="blood-process-title"><div className="blood-info-section-heading"><span className="blood-kicker">HOW IT WORKS</span><h2 id="blood-process-title">Three steps to donate</h2><p>The blood centre guides you through each step and confirms whether it is safe for you to donate that day.</p></div><ol className="blood-process-steps">
+          <li><span className="blood-process-icon"><ClipboardCheck size={21}/></span><small>01</small><h3>Registration</h3><p>Share your details and health history with the blood centre team.</p></li>
+          <li><span className="blood-process-icon"><Stethoscope size={21}/></span><small>02</small><h3>Health screening</h3><p>Trained staff check your health, vital signs and haemoglobin, then confirm eligibility.</p></li>
+          <li><span className="blood-process-icon"><HeartPulse size={21}/></span><small>03</small><h3>Donation day</h3><p>If accepted, your donation is collected using sterile equipment. Rest and follow the staff’s aftercare advice.</p></li>
+        </ol></section>
+        <p className="blood-information-source">Requirements and deferrals may change; follow your local blood centre’s instructions. Read the <a href="https://www.eraktkosh.mohfw.gov.in/BLDAHIMS/bloodbank/about.cnt?hmode=DOWNLOADDOCUMENTNHRM&amp;type=20" target="_blank" rel="noopener noreferrer">e-RaktKosh 2025 donor-selection guidelines</a> and <a href="https://www.who.int/campaigns/world-blood-donor-day/who-can-give-blood" target="_blank" rel="noopener noreferrer">WHO donor guidance</a>. A donor match is not a guarantee of medical compatibility.</p>
       </section>
     </div>
   </div>

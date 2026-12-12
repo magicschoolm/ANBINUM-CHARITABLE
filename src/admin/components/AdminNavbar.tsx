@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpRight, LogOut, Menu, X } from 'lucide-react'
-import trustLogo from '../../assets/logo/anbinum_logo.jpeg'
+const trustLogo = '/anbinum-logo.webp'
 
 const adminLinks = [
   { to: '/admin', label: 'Dashboard', end: true },
   { to: '/admin/volunteers', label: 'Volunteer Management' },
+  { to: '/admin/blood-connect', label: 'Blood Support' },
   { to: '/admin/activities', label: 'Add an Activity' },
   { to: '/admin/gallery', label: 'Gallery' },
   { to: '/admin/membership-applications', label: 'Membership Applications' }
