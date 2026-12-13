@@ -19,13 +19,13 @@ Create a production build with `npm run build`; preview it with `npm run preview
 - Add approved leadership details and real testimonials when provided.
 - Confirm service areas before presenting them as active programmes.
 
-Volunteer, membership, and activity content are managed through the Anbinum Cloudflare Worker API. Admin operations use the API with the admin session cookie. Activity images are uploaded to the Worker as files and served from their returned public URLs. Public member profiles come from the API and are limited to approved profiles enabled for public display. Contact submissions retain their existing browser-local flow. Profile photos selected for membership applications are resized in the browser before submission.
+Volunteer, membership, Blood Support, and activity content are managed through the Anbinum Worker API at `https://api.anbinum.org`, using direct resource routes without a shared path prefix. Admin operations use the API with the existing HTTP-only session cookie. Activity images are uploaded to the Worker as files and served from their returned public URLs. Public blood searches expose availability counts only, not donor contact details. The Contact form opens a prefilled WhatsApp message that visitors review and send themselves. Membership applications do not include a profile-photo upload.
 
 No donation payments, tax deductibility, 80G or 12A approval are represented by this site.
 
 ## Admin PWA push notifications
 
-The admin panel registers one root-scoped service worker and automatically registers the logged-in admin's browser subscription after notification permission is granted. Volunteer and membership submissions send generic notifications to the distinct endpoints in `admin_push_subscriptions`; applicant details are never included in push payloads.
+The admin panel registers one root-scoped service worker and automatically registers the logged-in admin's browser subscription after notification permission is granted. Volunteer registrations, membership applications, blood donor registrations, and blood requests send generic notifications to subscribed admin devices; applicant details are never included in push payloads.
 
 Generate a VAPID key pair locally when preparing a deployment:
 

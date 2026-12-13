@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 
 const siteUrl = 'https://anbinum.org'
-const apiUrl = 'https://anbinumcharitable-api.anbinum-charity.workers.dev/api/activities'
+const apiUrl = 'https://api.anbinum.org/activities'
 const publicPages = [
   { path: '/', priority: '1.0' },
   { path: '/about', priority: '0.8' },

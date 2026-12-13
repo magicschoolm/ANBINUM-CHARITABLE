@@ -8,6 +8,7 @@ import { AdminDashboard } from './pages/AdminDashboard'
 import { MembershipApplications } from './pages/MembershipApplications'
 import { AdminVolunteerManagement } from './pages/VolunteerManagement'
 import { BloodConnect } from './pages/BloodConnect'
+import { API_BASE_URL } from '../services/api'
 
 export function AdminRoutes() {
   const pathname = useLocation().pathname.replace(/\/+$/, '') || '/admin'
@@ -18,7 +19,7 @@ export function AdminRoutes() {
     setAuthState('checking')
     setAuthError('')
     try {
-      const response = await fetch('https://anbinumcharitable-api.anbinum-charity.workers.dev/api/admin/me', {
+      const response = await fetch(`${API_BASE_URL}/admin/me`, {
         method: 'GET',
         credentials: 'include',
         headers: { Accept: 'application/json' },
@@ -60,7 +61,7 @@ export function AdminRoutes() {
   }
 
   return <AdminLayout onLogout={async () => {
-    const response = await fetch('https://anbinumcharitable-api.anbinum-charity.workers.dev/api/admin/logout', {
+    const response = await fetch(`${API_BASE_URL}/admin/logout`, {
       method: 'POST',
       credentials: 'include',
       headers: { Accept: 'application/json' }

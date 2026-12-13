@@ -1324,7 +1324,7 @@ async function handleActivityDelete(request, env, activityId) {
   return json(request, env, { success: true, message: "Activity and its image records deleted successfully." });
 }
 var BLOOD_GROUPS = /* @__PURE__ */ new Set(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]);
-var BLOOD_TEXT_LIMITS = { full_name: 100, phone: 20, state: 100, district: 100, city: 100, area: 120, hospital_name: 160, patient_name: 100 };
+var BLOOD_TEXT_LIMITS = { full_name: 100, phone: 20, state: 100, district: 100, locality: 120, hospital_name: 160, patient_name: 100 };
 function bloodText(value, field, maxLength, required = true) {
   if (typeof value !== "string") return { error: `${field} must be text.` };
   const cleaned = value.trim().replace(/\s+/g, " ");
@@ -1358,12 +1358,12 @@ async function validateBloodLocation(env, state, district) {
 }
 function bloodRequestFields(body, donor = false) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "A JSON object is required." };
-  const keys = donor ? ["full_name", "phone", "email", "blood_group", "state", "district", "city", "area", "last_donation_date", "is_available", "contact_consent"] : ["patient_name", "requester_phone", "requester_email", "blood_group", "units_required", "hospital_name", "state", "district", "city", "area", "required_date"];
+  const keys = donor ? ["full_name", "phone", "email", "blood_group", "state", "district", "locality", "last_donation_date", "is_available", "contact_consent"] : ["patient_name", "requester_phone", "requester_email", "blood_group", "units_required", "hospital_name", "state", "district", "locality", "required_date"];
   const extra = Object.keys(body).filter(key => !keys.includes(key));
   if (extra.length) return { error: `Unsupported field: ${extra[0]}.` };
   const data = {};
-  const required = donor ? ["full_name", "phone", "blood_group", "state", "district", "city", "area"] : ["patient_name", "requester_phone", "blood_group", "units_required", "hospital_name", "state", "district", "city", "area", "required_date"];
-  for (const field of (donor ? ["full_name", "state", "district", "city", "area"] : ["patient_name", "hospital_name", "state", "district", "city", "area"])) {
+  const required = donor ? ["full_name", "phone", "blood_group", "state", "district", "locality"] : ["patient_name", "requester_phone", "blood_group", "units_required", "hospital_name", "state", "district", "locality", "required_date"];
+  for (const field of (donor ? ["full_name", "state", "district", "locality"] : ["patient_name", "hospital_name", "state", "district", "locality"])) {
     const result = bloodText(body[field], field.replaceAll("_", " "), BLOOD_TEXT_LIMITS[field] || 120, required.includes(field));
     if (result.error) return result;
     data[field] = result.value;
@@ -1412,7 +1412,7 @@ async function fetchHandler(request, env, context) {
   }
   if (!isAllowedOrigin(request, env)) return errorJson(request, env, "Origin is not allowed.", 403);
   if (!env.DB) return errorJson(request, env, "D1 database binding DB is missing.", 500);
-  if (path === "/api/health" && method === "GET") {
+  if (path === "/health" && method === "GET") {
     const checks = { worker: "connected", database: "failed", storage: "failed", session_secret: env.SESSION_SECRET ? "configured" : "missing" };
     try {
       await env.DB.prepare("SELECT 1 AS ok").first();
@@ -1434,7 +1434,7 @@ async function fetchHandler(request, env, context) {
       checks
     }, healthy ? 200 : 503);
   }
-  if (path === "/api/blood/districts" && method === "GET") {
+  if (path === "/blood/districts" && method === "GET") {
     try {
       const rows = await env.DB.prepare("SELECT state, district FROM blood_districts WHERE is_active = 1 AND nearby_district IS NULL ORDER BY state, district").all();
       const relations = await env.DB.prepare("SELECT state, district, nearby_district FROM blood_districts WHERE is_active = 1 AND nearby_district IS NOT NULL ORDER BY state, district, nearby_district").all();
@@ -1445,12 +1445,11 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to load blood service districts.", 500);
     }
   }
-  if (path === "/api/blood/availability" && method === "GET") {
+  if (path === "/blood/availability" && method === "GET") {
     const bloodGroup = url.searchParams.get("blood_group") || "";
     const state = (url.searchParams.get("state") || "").trim();
     const district = (url.searchParams.get("district") || "").trim();
-    const city = (url.searchParams.get("city") || "").trim().slice(0, 100);
-    const area = (url.searchParams.get("area") || "").trim().slice(0, 120);
+    const locality = (url.searchParams.get("locality") || "").trim().slice(0, 120);
     if (!BLOOD_GROUPS.has(bloodGroup)) return errorJson(request, env, "Select a valid blood group.", 400);
     if (!state || !district || state.length > 100 || district.length > 100) return errorJson(request, env, "Select a valid state and district.", 400);
     try {
@@ -1460,20 +1459,19 @@ async function fetchHandler(request, env, context) {
       const available = "is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?)";
       const scalarCount = async (sql, bindings) => (await env.DB.prepare(sql).bind(...bindings).first())?.count || 0;
       const sameDistrict = await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?)`, [bloodGroup, state, district]);
-      const sameCity = city ? await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?) AND lower(city) = lower(?)`, [bloodGroup, state, district, city]) : 0;
-      const sameArea = area ? await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?) AND lower(city) = lower(?) AND lower(area) = lower(?)`, [bloodGroup, state, district, city, area]) : 0;
+      const sameLocality = locality ? await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?) AND lower(locality) = lower(?)`, [bloodGroup, state, district, locality]) : 0;
       const nearby = [];
       for (const nearbyDistrict of nearbyNames) {
         const count = await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?)`, [bloodGroup, state, nearbyDistrict]);
         if (count) nearby.push({ district: nearbyDistrict, availableDonors: count });
       }
-      return json(request, env, { success: true, bloodGroup, state, district, availableDonors: sameDistrict + nearby.reduce((sum, item) => sum + item.availableDonors, 0), sameDistrictAvailable: sameDistrict, sameCityAvailable: sameCity, sameAreaAvailable: sameArea, nearbyDistricts: nearby, disclaimer: "Availability is not a guarantee of donation or medical compatibility. Confirm eligibility and compatibility with a hospital or licensed blood bank." });
+      return json(request, env, { success: true, bloodGroup, state, district, availableDonors: sameDistrict + nearby.reduce((sum, item) => sum + item.availableDonors, 0), sameDistrictAvailable: sameDistrict, sameLocalityAvailable: sameLocality, nearbyDistricts: nearby, disclaimer: "Availability is not a guarantee of donation or medical compatibility. Confirm eligibility and compatibility with a hospital or licensed blood bank." });
     } catch (error) {
       console.error("Blood availability lookup error:", error?.name, error?.message);
       return errorJson(request, env, "Unable to check donor availability.", 500);
     }
   }
-  if (path === "/api/blood/donors" && method === "POST") {
+  if (path === "/blood/donors" && method === "POST") {
     const parsed = await readJson(request);
     if (parsed.error) return errorJson(request, env, parsed.error, 400);
     const validation = bloodRequestFields(parsed.data, true);
@@ -1481,7 +1479,7 @@ async function fetchHandler(request, env, context) {
     const data = validation.data;
     try {
       if (!await validateBloodLocation(env, data.state, data.district)) return errorJson(request, env, "The selected district is not available.", 400);
-      await env.DB.prepare(`INSERT INTO blood_donors (full_name, phone, email, blood_group, state, district, city, area, last_donation_date, is_available, contact_consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.full_name, data.phone, data.email, data.blood_group, data.state, data.district, data.city, data.area, data.last_donation_date, data.is_available, data.contact_consent).run();
+      await env.DB.prepare(`INSERT INTO blood_donors (full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.full_name, data.phone, data.email, data.blood_group, data.state, data.district, data.locality, data.last_donation_date, data.is_available, data.contact_consent).run();
       scheduleAdminNotification(context, env, "blood_donor_submission", "");
       return json(request, env, { success: true, message: "Thank you. Your donor registration has been received." }, 201);
     } catch (error) {
@@ -1489,7 +1487,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to register as a blood donor.", 500);
     }
   }
-  if (path === "/api/blood/requests" && method === "POST") {
+  if (path === "/blood/requests" && method === "POST") {
     const parsed = await readJson(request);
     if (parsed.error) return errorJson(request, env, parsed.error, 400);
     const validation = bloodRequestFields(parsed.data, false);
@@ -1497,7 +1495,7 @@ async function fetchHandler(request, env, context) {
     const data = validation.data;
     try {
       if (!await validateBloodLocation(env, data.state, data.district)) return errorJson(request, env, "The selected district is not available.", 400);
-      const inserted = await env.DB.prepare(`INSERT INTO blood_requests (requester_phone, requester_email, patient_name, blood_group, units_required, hospital_name, state, district, city, area, required_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.requester_phone, data.requester_email, data.patient_name, data.blood_group, data.units_required, data.hospital_name, data.state, data.district, data.city, data.area, data.required_date).run();
+      const inserted = await env.DB.prepare(`INSERT INTO blood_requests (requester_phone, requester_email, patient_name, blood_group, units_required, hospital_name, state, district, locality, required_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.requester_phone, data.requester_email, data.patient_name, data.blood_group, data.units_required, data.hospital_name, data.state, data.district, data.locality, data.required_date).run();
       scheduleAdminNotification(context, env, "blood_request_submission", "");
       return json(request, env, { success: true, message: "Your blood request has been submitted.", requestId: inserted.meta?.last_row_id ?? null }, 201);
     } catch (error) {
@@ -1505,10 +1503,10 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to submit the blood request.", 500);
     }
   }
-  if ((path === "/api/admin/blood/donors" || path.startsWith("/api/admin/blood/donors/")) && (method === "GET" || method === "DELETE")) {
+  if ((path === "/admin/blood/donors" || path.startsWith("/admin/blood/donors/")) && (method === "GET" || method === "DELETE")) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
-    if (method === "GET" && path === "/api/admin/blood/donors") {
+    if (method === "GET" && path === "/admin/blood/donors") {
       try {
         const search = (url.searchParams.get("search") || "").trim().slice(0, 100);
         const bloodGroup = (url.searchParams.get("blood_group") || "").trim();
@@ -1517,16 +1515,16 @@ async function fetchHandler(request, env, context) {
         if (availability && !["available", "unavailable"].includes(availability)) return errorJson(request, env, "Select a valid availability filter.", 400);
         const filters = [];
         const params = [];
-        if (search) { const term = `%${search}%`; filters.push("(full_name LIKE ? OR blood_group LIKE ? OR state LIKE ? OR district LIKE ? OR city LIKE ?)"); params.push(term, term, term, term, term); }
+        if (search) { const term = `%${search}%`; filters.push("(full_name LIKE ? OR blood_group LIKE ? OR state LIKE ? OR district LIKE ? OR locality LIKE ?)"); params.push(term, term, term, term, term); }
         if (bloodGroup) { filters.push("blood_group = ?"); params.push(bloodGroup); }
         if (availability) { filters.push("is_available = ?"); params.push(availability === "available" ? 1 : 0); }
         const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
-        const result = await env.DB.prepare(`SELECT id, full_name, phone, email, blood_group, state, district, city, area, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors ${where} ORDER BY created_at DESC`).bind(...params).all();
+        const result = await env.DB.prepare(`SELECT id, full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors ${where} ORDER BY created_at DESC`).bind(...params).all();
         return json(request, env, { success: true, total: result.results.length, donors: result.results });
       } catch (error) { console.error("Blood donor list error:", error?.name, error?.message); return errorJson(request, env, "Unable to fetch blood donors.", 500); }
     }
     if (method !== "DELETE") return errorJson(request, env, "Method not allowed.", 405);
-    const donorMatch = path.match(/^\/api\/admin\/blood\/donors\/([^/]+)$/);
+    const donorMatch = path.match(/^\/admin\/blood\/donors\/([^/]+)$/);
     if (!donorMatch) return errorJson(request, env, "Use a donor ID to delete a donor.", 404);
     const donorId = decodeURIComponent(donorMatch[1]);
     try {
@@ -1535,8 +1533,8 @@ async function fetchHandler(request, env, context) {
       return json(request, env, { success: true, message: "Blood donor deleted." });
     } catch (error) { console.error("Blood donor delete error:", error?.name, error?.message); return errorJson(request, env, "Unable to delete this blood donor.", 500); }
   }
-  if (path.startsWith("/api/admin/blood/donors/") && method !== "DELETE") return errorJson(request, env, "Method not allowed.", 405);
-  if (path === "/api/admin/blood/requests" && method === "GET") {
+  if (path.startsWith("/admin/blood/donors/") && method !== "DELETE") return errorJson(request, env, "Method not allowed.", 405);
+  if (path === "/admin/blood/requests" && method === "GET") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     try {
@@ -1551,38 +1549,38 @@ async function fetchHandler(request, env, context) {
       for (const date of [fromDate, toDate]) if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return errorJson(request, env, "Date filters must use YYYY-MM-DD.", 400);
       const filters = [];
       const params = [];
-      if (search) { const term = `%${search}%`; filters.push("(patient_name LIKE ? OR requester_phone LIKE ? OR requester_email LIKE ? OR hospital_name LIKE ? OR district LIKE ? OR city LIKE ?)"); params.push(term, term, term, term, term, term); }
+      if (search) { const term = `%${search}%`; filters.push("(patient_name LIKE ? OR requester_phone LIKE ? OR requester_email LIKE ? OR hospital_name LIKE ? OR district LIKE ? OR locality LIKE ?)"); params.push(term, term, term, term, term, term); }
       if (bloodGroup) { filters.push("blood_group = ?"); params.push(bloodGroup); }
       if (district) { filters.push("lower(district) = lower(?)"); params.push(district); }
       if (status) { filters.push("lower(request_status) = lower(?)"); params.push(status); }
       if (fromDate) { filters.push("required_date >= ?"); params.push(fromDate); }
       if (toDate) { filters.push("required_date <= ?"); params.push(toDate); }
       const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
-      const result = await env.DB.prepare(`SELECT id, requester_phone, requester_email, patient_name, blood_group, units_required, hospital_name, state, district, city, area, required_date, request_status, admin_notes, created_at, updated_at FROM blood_requests ${where} ORDER BY created_at DESC`).bind(...params).all();
+      const result = await env.DB.prepare(`SELECT id, requester_phone, requester_email, patient_name, blood_group, units_required, hospital_name, state, district, locality, required_date, request_status, admin_notes, created_at, updated_at FROM blood_requests ${where} ORDER BY created_at DESC`).bind(...params).all();
       return json(request, env, { success: true, total: result.results.length, requests: result.results });
     } catch (error) { console.error("Blood request list error:", error?.name, error?.message); return errorJson(request, env, "Unable to fetch blood requests.", 500); }
   }
-  if (path.startsWith("/api/admin/blood/requests") && method !== "GET") return errorJson(request, env, "Method not allowed.", 405);
-  const bloodMatch = path.match(/^\/api\/admin\/blood\/matches\/([^/]+)$/);
+  if (path.startsWith("/admin/blood/requests") && method !== "GET") return errorJson(request, env, "Method not allowed.", 405);
+  const bloodMatch = path.match(/^\/admin\/blood\/matches\/([^/]+)$/);
   if (bloodMatch && method === "GET") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     const requestId = decodeURIComponent(bloodMatch[1]);
     try {
-      const bloodRequest = await env.DB.prepare("SELECT id, blood_group, state, district, city, area FROM blood_requests WHERE id = ?").bind(requestId).first();
+      const bloodRequest = await env.DB.prepare("SELECT id, blood_group, state, district, locality FROM blood_requests WHERE id = ?").bind(requestId).first();
       if (!bloodRequest) return errorJson(request, env, "Blood request not found.", 404);
       const relationRows = await env.DB.prepare("SELECT nearby_district FROM blood_districts WHERE is_active = 1 AND nearby_district IS NOT NULL AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY nearby_district").bind(bloodRequest.state, bloodRequest.district).all();
       const nearby = [...new Set(relationRows.results.map(row => row.nearby_district).filter(Boolean))];
-      const districtRows = await env.DB.prepare("SELECT id, full_name, phone, email, blood_group, state, district, city, area, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors WHERE is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(city) = lower(?) THEN 0 ELSE 1 END, CASE WHEN lower(area) = lower(?) THEN 0 ELSE 1 END, created_at DESC").bind(bloodRequest.blood_group, bloodRequest.state, bloodRequest.district, bloodRequest.city, bloodRequest.area).all();
+      const districtRows = await env.DB.prepare("SELECT id, full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors WHERE is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(locality) = lower(?) THEN 0 ELSE 1 END, created_at DESC").bind(bloodRequest.blood_group, bloodRequest.state, bloodRequest.district, bloodRequest.locality).all();
       const nearbyDonors = [];
       for (const district of nearby) {
-        const rows = await env.DB.prepare("SELECT id, full_name, phone, email, blood_group, state, district, city, area, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors WHERE is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(city) = lower(?) THEN 0 ELSE 1 END, created_at DESC").bind(bloodRequest.blood_group, bloodRequest.state, district, bloodRequest.city).all();
+        const rows = await env.DB.prepare("SELECT id, full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors WHERE is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(locality) = lower(?) THEN 0 ELSE 1 END, created_at DESC").bind(bloodRequest.blood_group, bloodRequest.state, district, bloodRequest.locality).all();
         nearbyDonors.push(...rows.results);
       }
       return json(request, env, { success: true, donors: [...districtRows.results, ...nearbyDonors], disclaimer: "This is an availability match only. A hospital or licensed blood bank must confirm donor eligibility and compatibility." });
     } catch (error) { console.error("Blood donor match error:", error?.name, error?.message); return errorJson(request, env, "Unable to find donor matches.", 500); }
   }
-  if (path === "/api/admin/login" && method === "POST") {
+  if (path === "/admin/login" && method === "POST") {
     if (!env.SESSION_SECRET) return errorJson(request, env, "SESSION_SECRET is not configured.", 500);
     const parsed = await readJson(request);
     if (parsed.error) return errorJson(request, env, parsed.error, 400);
@@ -1616,12 +1614,12 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to process login.", 500);
     }
   }
-  if (path === "/api/admin/me" && method === "GET") {
+  if (path === "/admin/me" && method === "GET") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Please log in.", 401);
     return json(request, env, { success: true, admin });
   }
-  if (path === "/api/admin/push-subscriptions" && method === "POST") {
+  if (path === "/admin/push-subscriptions" && method === "POST") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Please log in.", 401);
     const parsed = await readJson(request);
@@ -1645,7 +1643,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to save this push subscription.", 500);
     }
   }
-  if (path === "/api/admin/push-subscriptions" && method === "DELETE") {
+  if (path === "/admin/push-subscriptions" && method === "DELETE") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Please log in.", 401);
     const parsed = await readJson(request);
@@ -1663,12 +1661,12 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to remove this push subscription.", 500);
     }
   }
-  if (path === "/api/admin/logout" && method === "POST") {
+  if (path === "/admin/logout" && method === "POST") {
     return json(request, env, { success: true, message: "Logged out successfully." }, 200, {
       "Set-Cookie": clearSessionCookie()
     });
   }
-  if (path === "/api/volunteers" && method === "POST") {
+  if (path === "/volunteers" && method === "POST") {
     const parsed = await readJson(request);
     if (parsed.error) return errorJson(request, env, parsed.error, 400);
     const validation = validateVolunteer(parsed.data);
@@ -1702,7 +1700,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to register volunteer.", 500);
     }
   }
-  if (path === "/api/volunteers" && method === "GET") {
+  if (path === "/volunteers" && method === "GET") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     try {
@@ -1713,7 +1711,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to fetch volunteers.", 500);
     }
   }
-  if (path === "/api/volunteers/count" && method === "GET") {
+  if (path === "/volunteers/count" && method === "GET") {
     try {
       const result = await env.DB.prepare("SELECT COUNT(*) AS total FROM volunteers").first();
       return json(request, env, { success: true, total: Number(result?.total ?? 0) });
@@ -1722,7 +1720,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to fetch the volunteer count.", 500);
     }
   }
-  const volunteerMatch = path.match(/^\/api\/volunteers\/([^/]+)$/);
+  const volunteerMatch = path.match(/^\/volunteers\/([^/]+)$/);
   if (volunteerMatch) {
     const volunteerId = decodeURIComponent(volunteerMatch[1]);
     const admin = await requireAdmin(request, env);
@@ -1780,7 +1778,7 @@ async function fetchHandler(request, env, context) {
     }
     return errorJson(request, env, "Method not allowed.", 405);
   }
-  if (path === "/api/members/public" && method === "GET") {
+  if (path === "/members/public" && method === "GET") {
     try {
       const result = await env.DB.prepare(`
         SELECT id, name, city, photo_url, joined_at
@@ -1794,7 +1792,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to fetch public members.", 500);
     }
   }
-  if (path === "/api/membership-applications" && method === "POST") {
+  if (path === "/membership-applications" && method === "POST") {
     const parsed = await readJson(request);
     if (parsed.error) return errorJson(request, env, parsed.error, 400);
     const validation = validateMembership(parsed.data, false, true);
@@ -1821,7 +1819,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to submit membership application.", 500);
     }
   }
-  if (path === "/api/membership-applications" && method === "GET") {
+  if (path === "/membership-applications" && method === "GET") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     try {
@@ -1834,7 +1832,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to fetch membership applications.", 500);
     }
   }
-  const membershipMatch = path.match(/^\/api\/membership-applications\/([^/]+)$/);
+  const membershipMatch = path.match(/^\/membership-applications\/([^/]+)$/);
   if (membershipMatch) {
     const applicationId = decodeURIComponent(membershipMatch[1]);
     const admin = await requireAdmin(request, env);
@@ -1873,7 +1871,7 @@ async function fetchHandler(request, env, context) {
     }
     return errorJson(request, env, "Method not allowed.", 405);
   }
-  if (path === "/api/activities" && method === "GET") {
+  if (path === "/activities" && method === "GET") {
     try {
       const activities = await listActivities(env);
       return json(request, env, { success: true, total: activities.length, activities });
@@ -1882,7 +1880,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to fetch activities.", 500);
     }
   }
-  if (path === "/api/activities" && method === "POST") {
+  if (path === "/activities" && method === "POST") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     const parsed = await readJson(request);
@@ -1902,7 +1900,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to create activity.", 500);
     }
   }
-  const activityImagesMatch = path.match(/^\/api\/activities\/(\d+)\/images$/);
+  const activityImagesMatch = path.match(/^\/activities\/(\d+)\/images$/);
   if (activityImagesMatch && method === "POST") {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
@@ -1915,7 +1913,7 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to upload the activity image.", 500);
     }
   }
-  const activityMatch = path.match(/^\/api\/activities\/(\d+)$/);
+  const activityMatch = path.match(/^\/activities\/(\d+)$/);
   if (activityMatch) {
     const activityId = Number(activityMatch[1]);
     if (!Number.isSafeInteger(activityId) || activityId < 1) return errorJson(request, env, "Invalid activity ID.", 400);
@@ -1956,7 +1954,7 @@ async function fetchHandler(request, env, context) {
     }
     return errorJson(request, env, "Method not allowed.", 405);
   }
-  const activityImageMatch = path.match(/^\/api\/activity-images\/(\d+)$/);
+  const activityImageMatch = path.match(/^\/activity-images\/(\d+)$/);
   if (activityImageMatch) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);

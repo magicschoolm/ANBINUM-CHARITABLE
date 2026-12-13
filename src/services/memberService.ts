@@ -1,4 +1,4 @@
-﻿import { apiRequest } from './api'
+import { apiRequest } from './api'
 
 export type MemberStatus = 'Approved' | 'Pending Approval' | 'Rejected'
 
@@ -51,17 +51,17 @@ function fromApi(row: ApiMember): Member {
 }
 
 export async function getMembers(): Promise<Member[]> {
-  const result = await apiRequest<{ applications?: ApiMember[] }>('/api/membership-applications')
+  const result = await apiRequest<{ applications?: ApiMember[] }>('/membership-applications')
   return (result.applications ?? []).map(fromApi)
 }
 
 export async function getApprovedMembers(): Promise<Member[]> {
-  const result = await apiRequest<{ members?: ApiMember[] }>('/api/members/public')
+  const result = await apiRequest<{ members?: ApiMember[] }>('/members/public')
   return (result.members ?? []).map(fromApi)
 }
 
 export async function addMember(input: NewMember): Promise<void> {
-  await apiRequest<unknown>('/api/membership-applications', {
+  await apiRequest<unknown>('/membership-applications', {
     method: 'POST',
     body: JSON.stringify({
       name: input.name,
@@ -75,7 +75,7 @@ export async function addMember(input: NewMember): Promise<void> {
 }
 
 export async function updateMember(id: string, changes: MemberChanges): Promise<Member[]> {
-  await apiRequest(`/api/membership-applications/${encodeURIComponent(id)}`, {
+  await apiRequest(`/membership-applications/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({
       ...(changes.name !== undefined ? { name: changes.name } : {}),
@@ -93,6 +93,6 @@ export async function updateMember(id: string, changes: MemberChanges): Promise<
 }
 
 export async function deleteMember(id: string): Promise<Member[]> {
-  await apiRequest(`/api/membership-applications/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  await apiRequest(`/membership-applications/${encodeURIComponent(id)}`, { method: 'DELETE' })
   return getMembers()
 }

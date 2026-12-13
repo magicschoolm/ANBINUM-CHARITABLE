@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { API_BASE_URL } from '../../services/api'
 const trustLogo = '/anbinum-logo.webp'
 
 export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void }) {
@@ -16,7 +17,7 @@ export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void })
     setSubmitting(true)
     setError('')
     try {
-      const response = await fetch('https://anbinumcharitable-api.anbinum-charity.workers.dev/api/admin/login', {
+      const response = await fetch(`${API_BASE_URL}/admin/login`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

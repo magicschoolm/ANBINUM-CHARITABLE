@@ -69,12 +69,12 @@ function fromApi(row: ApiVolunteer): Volunteer {
 }
 
 export async function getVolunteers(): Promise<Volunteer[]> {
-  const result = await apiRequest<{ volunteers?: ApiVolunteer[] }>('/api/volunteers')
+  const result = await apiRequest<{ volunteers?: ApiVolunteer[] }>('/volunteers')
   return (result.volunteers ?? []).map(fromApi)
 }
 
 export async function getPublicVolunteerCount(): Promise<number> {
-  const result = await apiRequest<{ total?: number }>('/api/volunteers/count')
+  const result = await apiRequest<{ total?: number }>('/volunteers/count')
   if (!Number.isInteger(result.total) || (result.total ?? -1) < 0) {
     throw new Error('The volunteer count response was invalid.')
   }
@@ -82,7 +82,7 @@ export async function getPublicVolunteerCount(): Promise<number> {
 }
 
 export async function addVolunteer(input: NewVolunteer): Promise<Volunteer> {
-  const result = await apiRequest<{ volunteer?: ApiVolunteer; volunteerId?: number | string }>('/api/volunteers', {
+  const result = await apiRequest<{ volunteer?: ApiVolunteer; volunteerId?: number | string }>('/volunteers', {
     method: 'POST',
     body: JSON.stringify({
       full_name: input.fullName,
@@ -108,7 +108,7 @@ export async function addVolunteer(input: NewVolunteer): Promise<Volunteer> {
 }
 
 export async function updateVolunteer(id: string, changes: Partial<Omit<Volunteer, 'id'>>): Promise<Volunteer[]> {
-  await apiRequest(`/api/volunteers/${encodeURIComponent(id)}`, {
+  await apiRequest(`/volunteers/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({
       ...(changes.status !== undefined ? { status: changes.status } : {}),
@@ -127,6 +127,6 @@ export async function updateVolunteer(id: string, changes: Partial<Omit<Voluntee
 
 export async function deleteVolunteer(id: string): Promise<Volunteer[]> {
   if (!id.trim()) throw new Error('This volunteer record has no ID. Refresh the volunteer list and try again.')
-  await apiRequest(`/api/volunteers/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  await apiRequest(`/volunteers/${encodeURIComponent(id)}`, { method: 'DELETE' })
   return getVolunteers()
 }

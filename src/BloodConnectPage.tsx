@@ -5,7 +5,7 @@ import { apiRequest } from './services/api'
 
 type District = { state: string; district: string }
 type DistrictData = { success: boolean; states: string[]; districts: District[] }
-type Availability = { success: boolean; availableDonors: number; sameDistrictAvailable: number; sameCityAvailable: number; sameAreaAvailable: number; nearbyDistricts: { district: string; availableDonors: number }[]; disclaimer: string }
+type Availability = { success: boolean; availableDonors: number; sameDistrictAvailable: number; sameLocalityAvailable: number; nearbyDistricts: { district: string; availableDonors: number }[]; disclaimer: string }
 type AvailabilityRow = { district: string; count: number; nearby: boolean }
 const groups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 
@@ -43,14 +43,14 @@ export function BloodConnectPage() {
   const [error, setError] = useState('')
   const [searchText, setSearchText] = useState('')
   const [page, setPage] = useState(1)
-  const [formValues, setFormValues] = useState({ group: '', city: '' })
+  const [formValues, setFormValues] = useState({ group: '', locality: '' })
   const pageSize = 5
-  useEffect(() => { void apiRequest<DistrictData>('/api/blood/districts').then(setDistrictData).catch(() => setError('Districts could not be loaded. Please refresh and try again.')) }, [])
+  useEffect(() => { void apiRequest<DistrictData>('/blood/districts').then(setDistrictData).catch(() => setError('Districts could not be loaded. Please refresh and try again.')) }, [])
 
   async function searchDonors(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setLoading(true); setError(''); setAvailability(null); setPage(1)
-    const query = new URLSearchParams({ blood_group: formValues.group, state, district, city: formValues.city.trim() })
-    try { setAvailability(await apiRequest<Availability>(`/api/blood/availability?${query}`)) }
+    const query = new URLSearchParams({ blood_group: formValues.group, state, district, locality: formValues.locality.trim() })
+    try { setAvailability(await apiRequest<Availability>(`/blood/availability?${query}`)) }
     catch (issue) { setError(issue instanceof Error ? issue.message : 'Unable to check donor availability.') }
     finally { setLoading(false) }
   }
@@ -73,7 +73,7 @@ export function BloodConnectPage() {
           <label>Blood group<select value={formValues.group} onChange={event => setFormValues(value => ({ ...value, group: event.target.value }))} required><option value="">Select blood group</option>{groups.map(group => <option key={group}>{group}</option>)}</select></label>
           <label>State<select value={state} onChange={event => { setState(event.target.value); setDistrict('') }} required><option value="">Select state</option>{districtData.states.map(value => <option key={value}>{value}</option>)}</select></label>
           <label>District<select value={district} onChange={event => setDistrict(event.target.value)} required><option value="">Select district</option>{districtData.districts.filter(item => item.state === state).map(item => <option key={item.district}>{item.district}</option>)}</select></label>
-          <label>City (optional)<input value={formValues.city} onChange={event => setFormValues(value => ({ ...value, city: event.target.value }))} maxLength={100}/></label>
+          <label>Locality (optional)<input value={formValues.locality} onChange={event => setFormValues(value => ({ ...value, locality: event.target.value }))} maxLength={120}/></label>
           <button className="blood-directory-search-button" type="submit" disabled={loading || !districtData.districts.length}>{loading ? 'Searching…' : 'Search'}<ArrowRight size={16}/></button>
         </form>
       </section>
@@ -117,7 +117,7 @@ export function BloodConnectPage() {
 function useBloodDistricts() {
   const [data, setData] = useState<DistrictData>({ success: false, states: [], districts: [] })
   const [districtError, setDistrictError] = useState('')
-  useEffect(() => { void apiRequest<DistrictData>('/api/blood/districts').then(setData).catch(() => setDistrictError('District list could not be loaded. Please refresh and try again.')) }, [])
+  useEffect(() => { void apiRequest<DistrictData>('/blood/districts').then(setData).catch(() => setDistrictError('District list could not be loaded. Please refresh and try again.')) }, [])
   return { data, districtError }
 }
 
@@ -135,7 +135,7 @@ function BloodSubmissionPage({ kind }: { kind: 'donor' | 'request' }) {
     event.preventDefault(); setMessage({}); setBusy(true)
     const element = event.currentTarget
     const values = new FormData(element)
-    const common = { blood_group: String(values.get('blood_group') || ''), state, district, city: String(values.get('city') || '').trim(), area: String(values.get('area') || '').trim() }
+    const common = { blood_group: String(values.get('blood_group') || ''), state, district, locality: String(values.get('locality') || '').trim() }
     const payload = isDonor ? {
       ...common, full_name: String(values.get('full_name') || '').trim(), phone: String(values.get('phone') || '').trim(), email: String(values.get('email') || '').trim() || null,
       last_donation_date: String(values.get('last_donation_date') || '') || null, is_available: values.get('is_available') === 'true', contact_consent: values.get('contact_consent') === 'on'
@@ -144,7 +144,7 @@ function BloodSubmissionPage({ kind }: { kind: 'donor' | 'request' }) {
       units_required: Number(values.get('units_required')), hospital_name: String(values.get('hospital_name') || '').trim(), required_date: String(values.get('required_date') || '')
     }
     try {
-      const result = await apiRequest<{ success: boolean; message: string }>(isDonor ? '/api/blood/donors' : '/api/blood/requests', { method: 'POST', body: JSON.stringify(payload) })
+      const result = await apiRequest<{ success: boolean; message: string }>(isDonor ? '/blood/donors' : '/blood/requests', { method: 'POST', body: JSON.stringify(payload) })
       setMessage({ success: result.message }); element.reset(); setState(''); setDistrict('')
     } catch (issue) { setMessage({ error: issue instanceof Error ? issue.message : 'Submission failed. Please try again.' }) }
     finally { setBusy(false) }
@@ -159,7 +159,7 @@ function BloodSubmissionPage({ kind }: { kind: 'donor' | 'request' }) {
         {!isDonor && <><label>Units required<input name="units_required" type="number" min="1" max="20" required/></label><label>Required date<input name="required_date" type="date" min={today} required/></label><label className="blood-form-wide">Hospital name<input name="hospital_name" required maxLength={160}/></label></>}
         <label>State<select required value={state} onChange={event => { setState(event.target.value); setDistrict('') }}><option value="">Select state</option>{districtData.states.map(value => <option key={value}>{value}</option>)}</select></label>
         <label>District<select name="district" required value={district} onChange={event => setDistrict(event.target.value)}><option value="">Select district</option>{districts.map(item => <option key={item.district}>{item.district}</option>)}</select></label>
-        <label>City<input name="city" required maxLength={100}/></label><label>Area<input name="area" required maxLength={120}/></label>
+        <label className="blood-form-wide">Locality<input name="locality" required maxLength={120}/></label>
         {isDonor && <><label>Last donation date (optional)<input name="last_donation_date" type="date" max={today}/></label><label>Available to donate?<select name="is_available" required defaultValue=""><option value="" disabled>Select availability</option><option value="true">Yes</option><option value="false">No</option></select></label><label className="blood-consent blood-form-wide"><input name="contact_consent" type="checkbox" required/> I consent to the trust contacting me about a blood requirement.</label></>}
         {message.error && <p className="blood-feedback error blood-form-wide" role="alert">{message.error}</p>}{message.success && <p className="blood-feedback success blood-form-wide" role="status">{message.success}</p>}
         <button className="button button-dark blood-form-wide" disabled={busy || Boolean(districtError)}>{busy ? 'Submitting…' : isDonor ? 'Register as a blood donor' : 'Submit blood request'}<ArrowRight size={16}/></button>

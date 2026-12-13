@@ -11,7 +11,7 @@ function applicationServerKey(value: string) {
 }
 
 async function removeSubscription(endpoint: string) {
-  await fetch(`${API_BASE_URL}/api/admin/push-subscriptions`, {
+  await fetch(`${API_BASE_URL}/admin/push-subscriptions`, {
     method: 'DELETE',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -99,7 +99,7 @@ export function AdminPushNotifications() {
         if (!serialized.endpoint || !serialized.keys?.p256dh || !serialized.keys.auth) {
           throw new Error('The browser returned an incomplete push subscription.')
         }
-        const response = await fetch(`${API_BASE_URL}/api/admin/push-subscriptions`, {
+        const response = await fetch(`${API_BASE_URL}/admin/push-subscriptions`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

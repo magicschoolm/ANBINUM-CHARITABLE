@@ -51,12 +51,12 @@ function fromApi(activity: ApiActivity): Activity {
 }
 
 export async function getActivities(): Promise<Activity[]> {
-  const result = await apiRequest<{ activities?: ApiActivity[] }>('/api/activities')
+  const result = await apiRequest<{ activities?: ApiActivity[] }>('/activities')
   return (result.activities ?? []).map(fromApi)
 }
 
 export async function getActivity(id: number): Promise<Activity> {
-  const result = await apiRequest<{ activity?: ApiActivity }>('/api/activities/' + encodeURIComponent(String(id)))
+  const result = await apiRequest<{ activity?: ApiActivity }>('/activities/' + encodeURIComponent(String(id)))
   if (!result.activity) throw new Error('This activity could not be found.')
   return fromApi(result.activity)
 }
@@ -66,7 +66,7 @@ function matchesInput(activity: Activity, input: ActivityInput) {
 }
 
 export async function createActivity(input: ActivityInput, existingIds: number[]): Promise<{ activity: Activity; activities: Activity[] }> {
-  await apiRequest<unknown>('/api/activities', {
+  await apiRequest<unknown>('/activities', {
     method: 'POST',
     body: JSON.stringify({
       title: input.title,
@@ -86,7 +86,7 @@ export async function createActivity(input: ActivityInput, existingIds: number[]
 }
 
 export async function updateActivity(id: number, input: ActivityInput): Promise<Activity[]> {
-  await apiRequest(`/api/activities/${encodeURIComponent(String(id))}`, {
+  await apiRequest(`/activities/${encodeURIComponent(String(id))}`, {
     method: 'PATCH',
     body: JSON.stringify({
       title: input.title,
@@ -100,24 +100,24 @@ export async function updateActivity(id: number, input: ActivityInput): Promise<
 }
 
 export async function deleteActivity(id: number): Promise<Activity[]> {
-  await apiRequest(`/api/activities/${encodeURIComponent(String(id))}`, { method: 'DELETE' })
+  await apiRequest(`/activities/${encodeURIComponent(String(id))}`, { method: 'DELETE' })
   return getActivities()
 }
 
 export async function uploadActivityImage(activityId: number, file: File) {
   const form = new FormData()
   form.append('file', file, file.name)
-  await apiRequest<unknown>(`/api/activities/${encodeURIComponent(String(activityId))}/images`, { method: 'POST', body: form })
+  await apiRequest<unknown>(`/activities/${encodeURIComponent(String(activityId))}/images`, { method: 'POST', body: form })
 }
 
 export async function updateActivityImagePosition(imageId: number, position: number) {
   if (![0, 1, 2].includes(position)) throw new Error('Image position must be 0, 1, or 2.')
-  await apiRequest(`/api/activity-images/${encodeURIComponent(String(imageId))}`, {
+  await apiRequest(`/activity-images/${encodeURIComponent(String(imageId))}`, {
     method: 'PATCH',
     body: JSON.stringify({ position })
   })
 }
 
 export async function deleteActivityImage(imageId: number) {
-  await apiRequest(`/api/activity-images/${encodeURIComponent(String(imageId))}`, { method: 'DELETE' })
+  await apiRequest(`/activity-images/${encodeURIComponent(String(imageId))}`, { method: 'DELETE' })
 }
