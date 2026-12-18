@@ -132,16 +132,32 @@ function BloodSubmissionPage({ kind }: { kind: 'donor' | 'request' }) {
   const districts = districtData.districts.filter(item => item.state === state)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setMessage({}); setBusy(true)
+    event.preventDefault(); setMessage({})
     const element = event.currentTarget
     const values = new FormData(element)
+    const lastDonationDate = String(values.get('last_donation_date') || '').trim()
+    if (isDonor) {
+      if (!lastDonationDate) {
+        setMessage({ error: 'Last donation date is required.' })
+        return
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDonationDate) || Number.isNaN(Date.parse(`${lastDonationDate}T00:00:00Z`)) || new Date(`${lastDonationDate}T00:00:00Z`).toISOString().slice(0, 10) !== lastDonationDate) {
+        setMessage({ error: 'Last donation date must be a valid date.' })
+        return
+      }
+      if (lastDonationDate > today) {
+        setMessage({ error: 'Last donation date cannot be in the future.' })
+        return
+      }
+    }
+    setBusy(true)
     const common = { blood_group: String(values.get('blood_group') || ''), state, district, locality: String(values.get('locality') || '').trim() }
     const payload = isDonor ? {
       ...common, full_name: String(values.get('full_name') || '').trim(), phone: String(values.get('phone') || '').trim(), email: String(values.get('email') || '').trim() || null,
-      last_donation_date: String(values.get('last_donation_date') || '') || null, is_available: values.get('is_available') === 'true', contact_consent: values.get('contact_consent') === 'on'
+      gender: String(values.get('gender') || ''), age: Number(values.get('age')), last_donation_date: lastDonationDate, contact_consent: values.get('contact_consent') === 'on', pincode: Number(values.get('pincode'))
     } : {
       ...common, patient_name: String(values.get('patient_name') || '').trim(), requester_phone: String(values.get('requester_phone') || '').trim(), requester_email: String(values.get('requester_email') || '').trim() || null,
-      units_required: Number(values.get('units_required')), hospital_name: String(values.get('hospital_name') || '').trim(), required_date: String(values.get('required_date') || '')
+      age: Number(values.get('age')), pincode: Number(values.get('pincode')), units_required: Number(values.get('units_required')), hospital_name: String(values.get('hospital_name') || '').trim(), required_date: String(values.get('required_date') || '')
     }
     try {
       const result = await apiRequest<{ success: boolean; message: string }>(isDonor ? '/blood/donors' : '/blood/requests', { method: 'POST', body: JSON.stringify(payload) })
@@ -154,13 +170,14 @@ function BloodSubmissionPage({ kind }: { kind: 'donor' | 'request' }) {
     <section className="blood-subpage-panel"><div className="blood-panel-heading"><span className="blood-icon">{isDonor ? <UsersRound/> : <HeartPulse/>}</span><div><h2>{isDonor ? 'Donor information' : 'Patient and hospital information'}</h2><p>{isDonor ? 'Fields marked required are needed to register.' : 'New requests are submitted with open status for admin review.'}</p></div></div>
       {districtError && <p className="blood-feedback error" role="alert">{districtError}</p>}
       <form className="blood-form-grid" onSubmit={event => void submit(event)}>
-        {isDonor ? <><label>Full name<input name="full_name" required maxLength={100}/></label><label>Phone number<input name="phone" type="tel" required pattern="[+0-9() -]{7,20}" title="Enter a valid phone number"/></label><label>Email (optional)<input name="email" type="email"/></label></> : <><label>Patient name<input name="patient_name" required maxLength={100}/></label><label>Requester phone<input name="requester_phone" type="tel" required pattern="[+0-9() -]{7,20}" title="Enter a valid phone number"/></label><label>Requester email (optional)<input name="requester_email" type="email"/></label></>}
+        {isDonor ? <><label>Full name<input name="full_name" required maxLength={100}/></label><label>Phone number<input name="phone" type="tel" required pattern="[+0-9() -]{7,20}" title="Enter a valid phone number"/></label><label>Email (optional)<input name="email" type="email"/></label><label>Gender<select name="gender" required defaultValue=""><option value="" disabled>Select gender</option><option>Male</option><option>Female</option><option>Other</option></select></label><label>Age<input name="age" type="number" min="18" max="100" step="1" required/></label></> : <><label>Patient name<input name="patient_name" required maxLength={100}/></label><label>Requester phone<input name="requester_phone" type="tel" required pattern="[+0-9() -]{7,20}" title="Enter a valid phone number"/></label><label>Requester email (optional)<input name="requester_email" type="email"/></label><label>Patient age<input name="age" type="number" min="0" max="120" step="1" required/></label></>}
         <label>Blood group<select name="blood_group" required defaultValue=""><option value="" disabled>Select blood group</option>{groups.map(group => <option key={group}>{group}</option>)}</select></label>
-        {!isDonor && <><label>Units required<input name="units_required" type="number" min="1" max="20" required/></label><label>Required date<input name="required_date" type="date" min={today} required/></label><label className="blood-form-wide">Hospital name<input name="hospital_name" required maxLength={160}/></label></>}
+        {!isDonor && <><label>Units required<input name="units_required" type="number" min="1" max="20" required/></label><label>Required date<input name="required_date" type="date" min={today} required/></label><label>Hospital name<input name="hospital_name" required maxLength={160}/></label></>}
         <label>State<select required value={state} onChange={event => { setState(event.target.value); setDistrict('') }}><option value="">Select state</option>{districtData.states.map(value => <option key={value}>{value}</option>)}</select></label>
         <label>District<select name="district" required value={district} onChange={event => setDistrict(event.target.value)}><option value="">Select district</option>{districts.map(item => <option key={item.district}>{item.district}</option>)}</select></label>
-        <label className="blood-form-wide">Locality<input name="locality" required maxLength={120}/></label>
-        {isDonor && <><label>Last donation date (optional)<input name="last_donation_date" type="date" max={today}/></label><label>Available to donate?<select name="is_available" required defaultValue=""><option value="" disabled>Select availability</option><option value="true">Yes</option><option value="false">No</option></select></label><label className="blood-consent blood-form-wide"><input name="contact_consent" type="checkbox" required/> I consent to the trust contacting me about a blood requirement.</label></>}
+        <label>Locality<input name="locality" required maxLength={120}/></label>
+        {!isDonor && <label>Pincode<input name="pincode" type="number" inputMode="numeric" min="100000" max="999999" step="1" pattern="[0-9]{6}" required title="Enter a valid 6-digit Indian pincode"/></label>}
+        {isDonor && <><label>Pincode<input name="pincode" type="number" inputMode="numeric" min="100000" max="999999" step="1" pattern="[0-9]{6}" required title="Enter a valid 6-digit Indian pincode"/></label><label>Last donation date<input name="last_donation_date" type="date" max={today} required onInvalid={event => { if (event.currentTarget.validity.valueMissing) event.currentTarget.setCustomValidity('Last donation date is required.'); else if (event.currentTarget.validity.rangeOverflow) event.currentTarget.setCustomValidity('Last donation date cannot be in the future.'); else event.currentTarget.setCustomValidity('') }} onChange={event => event.currentTarget.setCustomValidity('')}/></label><label className="blood-consent blood-form-wide"><input name="contact_consent" type="checkbox" required/> I consent to the trust contacting me about a blood requirement.</label></>}
         {message.error && <p className="blood-feedback error blood-form-wide" role="alert">{message.error}</p>}{message.success && <p className="blood-feedback success blood-form-wide" role="status">{message.success}</p>}
         <button className="button button-dark blood-form-wide" disabled={busy || Boolean(districtError)}>{busy ? 'Submitting…' : isDonor ? 'Register as a blood donor' : 'Submit blood request'}<ArrowRight size={16}/></button>
       </form>

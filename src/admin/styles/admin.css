@@ -230,3 +230,9 @@ html:has(.admin-page),body:has(.admin-page),html:has(.admin-login-shell),body:ha
 .admin-page .blood-admin-search input:focus-visible{outline:0!important;outline-offset:0;box-shadow:none}
 .admin-page .blood-admin-filters select{border-width:1px}
 .admin-page .blood-admin-filters select:focus-visible,.admin-page .blood-admin-filters>.button:focus-visible{outline:1px solid #c7a75f;outline-offset:1px}
+.blood-admin-edit{display:grid;gap:14px;margin:0 0 20px;padding-bottom:20px;border-bottom:1px solid var(--admin-border,#e5e0d6)}
+.blood-admin-edit label{display:grid;gap:6px;color:var(--admin-muted,#687481);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.blood-admin-edit select,.blood-admin-edit textarea{width:100%;padding:10px 12px;border:1px solid var(--admin-border-strong,#ddd8ce);background:var(--admin-panel,#fff);color:var(--admin-text,#24364a);font:inherit;font-size:12px;font-weight:400;text-transform:none;letter-spacing:0}
+.blood-admin-edit textarea{resize:vertical}
+.blood-admin-edit select:focus-visible,.blood-admin-edit textarea:focus-visible{outline:1px solid #c7a75f;outline-offset:1px;border-color:#c7a75f}
+.blood-admin-edit .button{justify-self:start;min-height:38px;padding:0 16px;font-size:11px}

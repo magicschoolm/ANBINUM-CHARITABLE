@@ -1348,9 +1348,26 @@ function bloodEmail(value, required = false) {
   return { value: email };
 }
 function bloodDate(value, field, required) {
-  if (value == null || value === "") return required ? { error: `${field} is required.` } : { value: null };
+  if (value == null || (typeof value === "string" ? value.trim() === "" : value === "")) return required ? { error: `${field} is required.` } : { value: null };
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) return { error: `${field} must be a valid date.` };
   return { value };
+}
+function bloodInteger(value, field, min, max) {
+  if (!Number.isInteger(value) || value < min || value > max) return { error: `${field} must be a whole number between ${min} and ${max}.` };
+  return { value };
+}
+function bloodPincode(value) {
+  if (!Number.isInteger(value) || !/^\d{6}$/.test(String(value))) return { error: "Pincode must be a valid 6-digit Indian pincode." };
+  return { value };
+}
+async function ensureBloodDonorAdminColumns(env) {
+  const columns = await env.DB.prepare("PRAGMA table_info(blood_donors)").all();
+  const names = new Set((columns.results || []).map(column => column.name));
+  if (!names.has("application_status")) await env.DB.prepare("ALTER TABLE blood_donors ADD COLUMN application_status TEXT NOT NULL DEFAULT 'pending'").run();
+  if (!names.has("admin_notes")) await env.DB.prepare("ALTER TABLE blood_donors ADD COLUMN admin_notes TEXT").run();
+}
+function donorAvailabilitySql() {
+  return "contact_consent = 1 AND (last_donation_date IS NULL OR trim(last_donation_date) = '' OR date(last_donation_date) <= date('now', '-90 days'))";
 }
 async function validateBloodLocation(env, state, district) {
   const row = await env.DB.prepare("SELECT district FROM blood_districts WHERE is_active = 1 AND nearby_district IS NULL AND lower(state) = lower(?) AND lower(district) = lower(?) LIMIT 1").bind(state, district).first();
@@ -1358,7 +1375,7 @@ async function validateBloodLocation(env, state, district) {
 }
 function bloodRequestFields(body, donor = false) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "A JSON object is required." };
-  const keys = donor ? ["full_name", "phone", "email", "blood_group", "state", "district", "locality", "last_donation_date", "is_available", "contact_consent"] : ["patient_name", "requester_phone", "requester_email", "blood_group", "units_required", "hospital_name", "state", "district", "locality", "required_date"];
+  const keys = donor ? ["full_name", "phone", "email", "gender", "age", "blood_group", "state", "district", "locality", "pincode", "last_donation_date", "contact_consent"] : ["patient_name", "requester_phone", "requester_email", "age", "pincode", "blood_group", "units_required", "hospital_name", "state", "district", "locality", "required_date"];
   const extra = Object.keys(body).filter(key => !keys.includes(key));
   if (extra.length) return { error: `Unsupported field: ${extra[0]}.` };
   const data = {};
@@ -1377,15 +1394,27 @@ function bloodRequestFields(body, donor = false) {
   if (!BLOOD_GROUPS.has(body.blood_group)) return { error: "Select a valid blood group." };
   data.blood_group = body.blood_group;
   if (donor) {
-    const date = bloodDate(body.last_donation_date, "Last donation date", false);
+    if (!["Male", "Female", "Other"].includes(body.gender)) return { error: "Select a valid gender." };
+    data.gender = body.gender;
+    const age = bloodInteger(body.age, "Age", 18, 100);
+    if (age.error) return age;
+    data.age = age.value;
+    const pincode = bloodPincode(body.pincode);
+    if (pincode.error) return pincode;
+    data.pincode = pincode.value;
+    const date = bloodDate(body.last_donation_date, "Last donation date", true);
     if (date.error) return date;
-    if (date.value && date.value > new Date().toISOString().slice(0, 10)) return { error: "Last donation date cannot be in the future." };
+    if (date.value > new Date().toISOString().slice(0, 10)) return { error: "Last donation date cannot be in the future." };
     data.last_donation_date = date.value;
-    if (typeof body.is_available !== "boolean") return { error: "Availability must be selected." };
     if (body.contact_consent !== true) return { error: "Explicit consent to be contacted is required." };
-    data.is_available = body.is_available ? 1 : 0;
     data.contact_consent = 1;
   } else {
+    const age = bloodInteger(body.age, "Age", 0, 120);
+    if (age.error) return age;
+    data.age = age.value;
+    const pincode = bloodPincode(body.pincode);
+    if (pincode.error) return pincode;
+    data.pincode = pincode.value;
     if (!Number.isInteger(body.units_required) || body.units_required < 1 || body.units_required > 20) return { error: "Units required must be a whole number between 1 and 20." };
     data.units_required = body.units_required;
     const date = bloodDate(body.required_date, "Required date", true);
@@ -1456,7 +1485,7 @@ async function fetchHandler(request, env, context) {
       if (!await validateBloodLocation(env, state, district)) return errorJson(request, env, "The selected district is not available.", 400);
       const relationRows = await env.DB.prepare("SELECT nearby_district FROM blood_districts WHERE is_active = 1 AND nearby_district IS NOT NULL AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY nearby_district").bind(state, district).all();
       const nearbyNames = [...new Set(relationRows.results.map(row => row.nearby_district).filter(Boolean))];
-      const available = "is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?)";
+      const available = `${donorAvailabilitySql()} AND lower(blood_group) = lower(?) AND lower(state) = lower(?)`;
       const scalarCount = async (sql, bindings) => (await env.DB.prepare(sql).bind(...bindings).first())?.count || 0;
       const sameDistrict = await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?)`, [bloodGroup, state, district]);
       const sameLocality = locality ? await scalarCount(`SELECT COUNT(*) AS count FROM blood_donors WHERE ${available} AND lower(district) = lower(?) AND lower(locality) = lower(?)`, [bloodGroup, state, district, locality]) : 0;
@@ -1479,7 +1508,8 @@ async function fetchHandler(request, env, context) {
     const data = validation.data;
     try {
       if (!await validateBloodLocation(env, data.state, data.district)) return errorJson(request, env, "The selected district is not available.", 400);
-      await env.DB.prepare(`INSERT INTO blood_donors (full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.full_name, data.phone, data.email, data.blood_group, data.state, data.district, data.locality, data.last_donation_date, data.is_available, data.contact_consent).run();
+      await ensureBloodDonorAdminColumns(env);
+      await env.DB.prepare(`INSERT INTO blood_donors (full_name, phone, email, gender, age, blood_group, state, district, locality, pincode, last_donation_date, contact_consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.full_name, data.phone, data.email, data.gender, data.age, data.blood_group, data.state, data.district, data.locality, data.pincode, data.last_donation_date, data.contact_consent).run();
       scheduleAdminNotification(context, env, "blood_donor_submission", "");
       return json(request, env, { success: true, message: "Thank you. Your donor registration has been received." }, 201);
     } catch (error) {
@@ -1495,7 +1525,7 @@ async function fetchHandler(request, env, context) {
     const data = validation.data;
     try {
       if (!await validateBloodLocation(env, data.state, data.district)) return errorJson(request, env, "The selected district is not available.", 400);
-      const inserted = await env.DB.prepare(`INSERT INTO blood_requests (requester_phone, requester_email, patient_name, blood_group, units_required, hospital_name, state, district, locality, required_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.requester_phone, data.requester_email, data.patient_name, data.blood_group, data.units_required, data.hospital_name, data.state, data.district, data.locality, data.required_date).run();
+      const inserted = await env.DB.prepare(`INSERT INTO blood_requests (requester_phone, requester_email, patient_name, age, pincode, blood_group, units_required, hospital_name, state, district, locality, required_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).bind(data.requester_phone, data.requester_email, data.patient_name, data.age, data.pincode, data.blood_group, data.units_required, data.hospital_name, data.state, data.district, data.locality, data.required_date).run();
       scheduleAdminNotification(context, env, "blood_request_submission", "");
       return json(request, env, { success: true, message: "Your blood request has been submitted.", requestId: inserted.meta?.last_row_id ?? null }, 201);
     } catch (error) {
@@ -1503,28 +1533,47 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to submit the blood request.", 500);
     }
   }
-  if ((path === "/admin/blood/donors" || path.startsWith("/admin/blood/donors/")) && (method === "GET" || method === "DELETE")) {
+  if ((path === "/admin/blood/donors" || path.startsWith("/admin/blood/donors/")) && (method === "GET" || method === "PATCH" || method === "DELETE")) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     if (method === "GET" && path === "/admin/blood/donors") {
       try {
+        await ensureBloodDonorAdminColumns(env);
         const search = (url.searchParams.get("search") || "").trim().slice(0, 100);
         const bloodGroup = (url.searchParams.get("blood_group") || "").trim();
-        const availability = (url.searchParams.get("availability") || "").trim();
+        const daysSinceDonation = (url.searchParams.get("days_since_donation") || "").trim();
+        const ageRange = (url.searchParams.get("age_range") || "").trim();
         if (bloodGroup && !BLOOD_GROUPS.has(bloodGroup)) return errorJson(request, env, "Select a valid blood group.", 400);
-        if (availability && !["available", "unavailable"].includes(availability)) return errorJson(request, env, "Select a valid availability filter.", 400);
+        if (daysSinceDonation && !["30", "60", "90", "120", "120_plus"].includes(daysSinceDonation)) return errorJson(request, env, "Select a valid donation-age filter.", 400);
+        if (ageRange && !["under_18", "18_25", "26_35", "36_45", "46_60", "above_60"].includes(ageRange)) return errorJson(request, env, "Select a valid age filter.", 400);
         const filters = [];
         const params = [];
-        if (search) { const term = `%${search}%`; filters.push("(full_name LIKE ? OR blood_group LIKE ? OR state LIKE ? OR district LIKE ? OR locality LIKE ?)"); params.push(term, term, term, term, term); }
+        if (search) { const term = `%${search}%`; filters.push("(full_name LIKE ? OR phone LIKE ? OR blood_group LIKE ? OR state LIKE ? OR district LIKE ? OR locality LIKE ?)"); params.push(term, term, term, term, term, term); }
         if (bloodGroup) { filters.push("blood_group = ?"); params.push(bloodGroup); }
-        if (availability) { filters.push("is_available = ?"); params.push(availability === "available" ? 1 : 0); }
+        if (daysSinceDonation) {
+          const days = daysSinceDonation === "120_plus" ? 120 : Number(daysSinceDonation);
+          filters.push("last_donation_date IS NOT NULL AND trim(last_donation_date) <> '' AND julianday('now') - julianday(last_donation_date) >= ?"); params.push(days);
+        }
+        if (ageRange) {
+          const ageFilters = { under_18: ["age < ?", 18], "18_25": ["age BETWEEN ? AND ?", 18, 25], "26_35": ["age BETWEEN ? AND ?", 26, 35], "36_45": ["age BETWEEN ? AND ?", 36, 45], "46_60": ["age BETWEEN ? AND ?", 46, 60], above_60: ["age > ?", 60] };
+          const selected = ageFilters[ageRange]; filters.push(selected[0]); params.push(...selected.slice(1));
+        }
         const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
-        const result = await env.DB.prepare(`SELECT id, full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors ${where} ORDER BY created_at DESC`).bind(...params).all();
+        const result = await env.DB.prepare(`SELECT id, full_name, phone, email, gender, age, blood_group, state, district, locality, pincode, last_donation_date, contact_consent, application_status, admin_notes, created_at, updated_at FROM blood_donors ${where} ORDER BY created_at DESC`).bind(...params).all();
         return json(request, env, { success: true, total: result.results.length, donors: result.results });
       } catch (error) { console.error("Blood donor list error:", error?.name, error?.message); return errorJson(request, env, "Unable to fetch blood donors.", 500); }
     }
-    if (method !== "DELETE") return errorJson(request, env, "Method not allowed.", 405);
     const donorMatch = path.match(/^\/admin\/blood\/donors\/([^/]+)$/);
+    if (method === "PATCH") {
+      if (!donorMatch) return errorJson(request, env, "Use a donor ID to update a donor.", 404);
+      const parsed = await readJson(request); if (parsed.error) return errorJson(request, env, parsed.error, 400);
+      const body = parsed.data || {}; const allowed = ["pending", "approved", "rejected"];
+      if (!allowed.includes(body.application_status)) return errorJson(request, env, "Select a valid donor application status.", 400);
+      if (body.admin_notes != null && (typeof body.admin_notes !== "string" || body.admin_notes.trim().length > 2000)) return errorJson(request, env, "Admin notes must be text up to 2000 characters.", 400);
+      try { await ensureBloodDonorAdminColumns(env); const result = await env.DB.prepare("UPDATE blood_donors SET application_status = ?, admin_notes = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(body.application_status, body.admin_notes?.trim() || null, decodeURIComponent(donorMatch[1])).run(); if (!result.meta?.changes) return errorJson(request, env, "Blood donor not found.", 404); return json(request, env, { success: true, message: "Donor details updated." }); }
+      catch (error) { console.error("Blood donor update error:", error?.name, error?.message); return errorJson(request, env, "Unable to update this donor.", 500); }
+    }
+    if (method !== "DELETE") return errorJson(request, env, "Method not allowed.", 405);
     if (!donorMatch) return errorJson(request, env, "Use a donor ID to delete a donor.", 404);
     const donorId = decodeURIComponent(donorMatch[1]);
     try {
@@ -1545,20 +1594,33 @@ async function fetchHandler(request, env, context) {
       const fromDate = (url.searchParams.get("from") || "").trim();
       const toDate = (url.searchParams.get("to") || "").trim();
       if (bloodGroup && !BLOOD_GROUPS.has(bloodGroup)) return errorJson(request, env, "Select a valid blood group.", 400);
-      if (status && !["open", "fulfilled", "cancelled", "closed"].includes(status)) return errorJson(request, env, "Select a valid request status.", 400);
+       if (status && !["pending", "unable", "completed", "all"].includes(status)) return errorJson(request, env, "Select a valid request status.", 400);
       for (const date of [fromDate, toDate]) if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return errorJson(request, env, "Date filters must use YYYY-MM-DD.", 400);
       const filters = [];
       const params = [];
       if (search) { const term = `%${search}%`; filters.push("(patient_name LIKE ? OR requester_phone LIKE ? OR requester_email LIKE ? OR hospital_name LIKE ? OR district LIKE ? OR locality LIKE ?)"); params.push(term, term, term, term, term, term); }
       if (bloodGroup) { filters.push("blood_group = ?"); params.push(bloodGroup); }
       if (district) { filters.push("lower(district) = lower(?)"); params.push(district); }
-      if (status) { filters.push("lower(request_status) = lower(?)"); params.push(status); }
+       if (status && status !== "all") {
+         const statusSql = { pending: "lower(request_status) IN ('open', 'pending')", unable: "lower(request_status) IN ('unable', 'cancelled')", completed: "lower(request_status) IN ('completed', 'fulfilled', 'closed')" };
+         filters.push(statusSql[status]);
+       }
       if (fromDate) { filters.push("required_date >= ?"); params.push(fromDate); }
       if (toDate) { filters.push("required_date <= ?"); params.push(toDate); }
       const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
-      const result = await env.DB.prepare(`SELECT id, requester_phone, requester_email, patient_name, blood_group, units_required, hospital_name, state, district, locality, required_date, request_status, admin_notes, created_at, updated_at FROM blood_requests ${where} ORDER BY created_at DESC`).bind(...params).all();
+       const result = await env.DB.prepare(`SELECT id, requester_phone, requester_email, patient_name, age, pincode, blood_group, units_required, hospital_name, state, district, locality, required_date, request_status, admin_notes, created_at, updated_at FROM blood_requests ${where} ORDER BY created_at DESC`).bind(...params).all();
       return json(request, env, { success: true, total: result.results.length, requests: result.results });
     } catch (error) { console.error("Blood request list error:", error?.name, error?.message); return errorJson(request, env, "Unable to fetch blood requests.", 500); }
+  }
+  const bloodRequestUpdateMatch = path.match(/^\/admin\/blood\/requests\/([^/]+)$/);
+  if (bloodRequestUpdateMatch && method === "PATCH") {
+    const admin = await requireAdmin(request, env); if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const parsed = await readJson(request); if (parsed.error) return errorJson(request, env, parsed.error, 400);
+    const body = parsed.data || {}; const statusMap = { pending: "open", unable: "unable", completed: "completed" };
+    if (!statusMap[body.request_status]) return errorJson(request, env, "Select Pending, Unable, or Completed.", 400);
+    if (body.admin_notes != null && (typeof body.admin_notes !== "string" || body.admin_notes.trim().length > 2000)) return errorJson(request, env, "Admin notes must be text up to 2000 characters.", 400);
+    try { const result = await env.DB.prepare("UPDATE blood_requests SET request_status = ?, admin_notes = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(statusMap[body.request_status], body.admin_notes?.trim() || null, decodeURIComponent(bloodRequestUpdateMatch[1])).run(); if (!result.meta?.changes) return errorJson(request, env, "Blood request not found.", 404); return json(request, env, { success: true, message: "Blood request updated." }); }
+    catch (error) { console.error("Blood request update error:", error?.name, error?.message); return errorJson(request, env, "Unable to update this blood request.", 500); }
   }
   if (path.startsWith("/admin/blood/requests") && method !== "GET") return errorJson(request, env, "Method not allowed.", 405);
   const bloodMatch = path.match(/^\/admin\/blood\/matches\/([^/]+)$/);
@@ -1571,10 +1633,10 @@ async function fetchHandler(request, env, context) {
       if (!bloodRequest) return errorJson(request, env, "Blood request not found.", 404);
       const relationRows = await env.DB.prepare("SELECT nearby_district FROM blood_districts WHERE is_active = 1 AND nearby_district IS NOT NULL AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY nearby_district").bind(bloodRequest.state, bloodRequest.district).all();
       const nearby = [...new Set(relationRows.results.map(row => row.nearby_district).filter(Boolean))];
-      const districtRows = await env.DB.prepare("SELECT id, full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors WHERE is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(locality) = lower(?) THEN 0 ELSE 1 END, created_at DESC").bind(bloodRequest.blood_group, bloodRequest.state, bloodRequest.district, bloodRequest.locality).all();
+       const districtRows = await env.DB.prepare(`SELECT id, full_name, phone, email, gender, age, blood_group, state, district, locality, pincode, last_donation_date, contact_consent, created_at, updated_at FROM blood_donors WHERE ${donorAvailabilitySql()} AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(locality) = lower(?) THEN 0 ELSE 1 END, created_at DESC`).bind(bloodRequest.blood_group, bloodRequest.state, bloodRequest.district, bloodRequest.locality).all();
       const nearbyDonors = [];
       for (const district of nearby) {
-        const rows = await env.DB.prepare("SELECT id, full_name, phone, email, blood_group, state, district, locality, last_donation_date, is_available, contact_consent, created_at, updated_at FROM blood_donors WHERE is_available = 1 AND contact_consent = 1 AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(locality) = lower(?) THEN 0 ELSE 1 END, created_at DESC").bind(bloodRequest.blood_group, bloodRequest.state, district, bloodRequest.locality).all();
+         const rows = await env.DB.prepare(`SELECT id, full_name, phone, email, gender, age, blood_group, state, district, locality, pincode, last_donation_date, contact_consent, created_at, updated_at FROM blood_donors WHERE ${donorAvailabilitySql()} AND lower(blood_group) = lower(?) AND lower(state) = lower(?) AND lower(district) = lower(?) ORDER BY CASE WHEN lower(locality) = lower(?) THEN 0 ELSE 1 END, created_at DESC`).bind(bloodRequest.blood_group, bloodRequest.state, district, bloodRequest.locality).all();
         nearbyDonors.push(...rows.results);
       }
       return json(request, env, { success: true, donors: [...districtRows.results, ...nearbyDonors], disclaimer: "This is an availability match only. A hospital or licensed blood bank must confirm donor eligibility and compatibility." });
