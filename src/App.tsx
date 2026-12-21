@@ -8,11 +8,12 @@ import { Footer, MemberModal, Navbar } from './components/layout'
 import { AdminRoutes } from './admin/AdminRoutes'
 import { AboutPage, ActivitiesPage, ContactPage, DonatePage, GalleryPage, HomePage, MissionPage, NotFoundPage, PrivacyPage, VolunteerPage } from './pages'
 import { BloodConnectPage, BloodDonorRegistrationPage, BloodRequestPage } from './BloodConnectPage'
+import { MemberVerificationPage } from './MemberVerificationPage'
 
 function AppContent() {
   const [joinOpen, setJoinOpen] = useState(false)
   const location = useLocation(); const { language } = useLanguage()
-  useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); const pageName = location.pathname === '/' ? 'Home' : location.pathname.startsWith('/blood-connect') ? 'Blood Support' : location.pathname.slice(1).replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); document.title = `${pageName} | Anbinum Charitable Trust`; const meta = document.querySelector('meta[name="description"]'); meta?.setAttribute('content', 'Serving with love, compassion and hope — Anbinum Charitable Trust, Tamil Nadu.'); document.documentElement.lang = language }, [location.pathname, language])
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); const pageName = location.pathname === '/' ? 'Home' : location.pathname.startsWith('/m/') ? 'Membership Verification' : location.pathname.startsWith('/blood-connect') ? 'Blood Support' : location.pathname.slice(1).replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); document.title = `${pageName} | Anbinum Charitable Trust`; const meta = document.querySelector('meta[name="description"]'); meta?.setAttribute('content', 'Serving with love, compassion and hope — Anbinum Charitable Trust, Tamil Nadu.'); document.documentElement.lang = language }, [location.pathname, language])
   const pageProps = { onJoin: () => setJoinOpen(true) }
   const isAdmin = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
   return <>
@@ -30,6 +31,7 @@ function AppContent() {
       <Route path="/blood-connect" element={<BloodConnectPage/>}/>
       <Route path="/blood-connect/register" element={<BloodDonorRegistrationPage/>}/>
       <Route path="/blood-connect/request" element={<BloodRequestPage/>}/>
+      <Route path="/m/:slug" element={<MemberVerificationPage/>}/>
       <Route path="/privacy" element={<PrivacyPage/>}/>
       <Route path="*" element={<NotFoundPage/>}/>
     </Routes></main>}

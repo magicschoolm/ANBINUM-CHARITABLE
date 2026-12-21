@@ -5,11 +5,11 @@ const trustLogo = '/anbinum-logo.webp'
 
 const adminLinks = [
   { to: '/admin', label: 'Dashboard', end: true },
-  { to: '/admin/volunteers', label: 'Volunteer Management' },
   { to: '/admin/blood-connect', label: 'Blood Support' },
+  { to: '/admin/membership-applications', label: 'Membership Applications' },
   { to: '/admin/activities', label: 'Add an Activity' },
-  { to: '/admin/gallery', label: 'Gallery' },
-  { to: '/admin/membership-applications', label: 'Membership Applications' }
+  { to: '/admin/volunteers', label: 'Volunteer Management' },
+  { to: '/admin/gallery', label: 'Gallery' }
 ]
 
 export function AdminNavbar({ onLogout }: { onLogout: () => Promise<void> }) {

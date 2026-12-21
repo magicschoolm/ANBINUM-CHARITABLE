@@ -1016,9 +1016,15 @@ function cleanEmail(value) {
 }
 function validateMembership(body, partial = false, publicSubmission = false) {
   const data = {};
+  if (Object.hasOwn(body, "photo_url")) {
+    if (publicSubmission && body.photo_url !== "" && body.photo_url != null) {
+      return { error: "Profile photo must be uploaded as an image file." };
+    }
+  }
   const textLimits = { name: 100, mobile: 20, city: 100, occupation: 20, photo_url: 2048 };
   for (const [field, limit] of Object.entries(textLimits)) {
     if (!Object.hasOwn(body, field)) continue;
+    if (publicSubmission && field === "photo_url") continue;
     const result = cleanText(body[field], field, limit, field === "name" || field === "mobile");
     if (result.error) return result;
     data[field] = result.value;
@@ -1204,6 +1210,296 @@ function objectKeyFromImageUrl(imageUrl, env) {
 async function removeR2Object(env, imageUrl) {
   const key = objectKeyFromImageUrl(imageUrl, env);
   if (key) await env.ACTIVITY_IMAGES.delete(key);
+}
+function publicMemberImageBase(env) {
+  const configured = (env.PUBLIC_MEMBER_IMAGE_BASE_URL || "").trim();
+  return configured.replace(/\/+$/, "");
+}
+function memberImageUrl(request, env, key) {
+  const base = publicMemberImageBase(env);
+  if (base) return `${base}/${key}`;
+  return `${new URL(request.url).origin}/member-images/${key}`;
+}
+function memberObjectKeyFromUrl(photoUrl, env) {
+  if (typeof photoUrl !== "string" || !photoUrl.trim()) return null;
+  const trimmed = photoUrl.trim();
+  try {
+    if (!/^https?:\/\//i.test(trimmed)) {
+      const rawKey = trimmed.replace(/^\/+/, "");
+      return rawKey.startsWith("members/") ? rawKey : null;
+    }
+    const parsed = new URL(trimmed);
+    const decodedPath = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+    if (decodedPath.startsWith("member-images/members/")) {
+      return decodedPath.slice("member-images/".length);
+    }
+    const base = publicMemberImageBase(env);
+    if (base) {
+      const expected = new URL(base);
+      if (parsed.origin === expected.origin && decodedPath.startsWith("members/")) {
+        return decodedPath;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+async function removeMemberR2Object(env, photoUrl) {
+  if (!env.MEMBER_IMAGES) return;
+  const key = memberObjectKeyFromUrl(photoUrl, env);
+  if (key) await env.MEMBER_IMAGES.delete(key);
+}
+function publicSiteBase(env) {
+  const configured = (env.PUBLIC_SITE_URL || "https://anbinum.org").trim();
+  return configured.replace(/\/+$/, "");
+}
+async function ensureMembershipCardTables(env) {
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS membership_sequences (
+      id TEXT PRIMARY KEY,
+      last_number INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )
+  `).run();
+  await env.DB.prepare(`
+    INSERT OR IGNORE INTO membership_sequences (id, last_number) VALUES ('member_card', 0)
+  `).run();
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS membership_cards (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL UNIQUE,
+      seq_number INTEGER NOT NULL UNIQUE,
+      membership_number TEXT NOT NULL UNIQUE,
+      member_slug TEXT NOT NULL UNIQUE,
+      membership_category TEXT NOT NULL DEFAULT 'Annual Member',
+      member_since TEXT NOT NULL,
+      card_issue_date TEXT NOT NULL,
+      valid_until TEXT,
+      membership_status TEXT NOT NULL DEFAULT 'active',
+      card_status TEXT NOT NULL DEFAULT 'active',
+      verification_url TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    )
+  `).run();
+}
+function formatCardResponse(card) {
+  if (!card) return null;
+  return {
+    id: card.id,
+    application_id: card.application_id,
+    membership_number: card.membership_number,
+    member_slug: card.member_slug,
+    membership_category: card.membership_category,
+    member_since: card.member_since,
+    card_issue_date: card.card_issue_date,
+    valid_until: card.valid_until,
+    membership_status: card.membership_status,
+    card_status: card.card_status,
+    verification_url: card.verification_url,
+    created_at: card.created_at,
+    updated_at: card.updated_at
+  };
+}
+function isApplicationEligibleForApproval(application) {
+  if (!application) return false;
+  const name = String(application.name || "").trim();
+  const email = String(application.email || "").trim();
+  const mobile = String(application.mobile || "").trim();
+  const age = Number(application.age);
+  const occupation = String(application.occupation || "").trim();
+  if (occupation && !OCCUPATIONS.includes(occupation)) return false;
+  return Boolean(name && email && mobile && Number.isInteger(age) && age >= 1 && age <= 120);
+}
+async function approveMembershipApplication(request, env, applicationId, options = {}) {
+  await ensureMembershipCardTables(env);
+  const existing = await env.DB.prepare(
+    "SELECT * FROM membership_applications WHERE id = ?"
+  ).bind(applicationId).first();
+  if (!existing) return errorJson(request, env, "Membership application not found.", 404);
+  if (!isApplicationEligibleForApproval(existing)) {
+    return errorJson(request, env, "Membership application is incomplete or not eligible for approval.", 400);
+  }
+  const publicDisplay = options.publicDisplay !== void 0 ? (options.publicDisplay ? 1 : 0) : 1;
+  const extraFields = options.extraFields || {};
+  const existingCard = await env.DB.prepare(
+    "SELECT * FROM membership_cards WHERE application_id = ?"
+  ).bind(applicationId).first();
+  const updateFields = { ...extraFields, status: "Approved", public_display: publicDisplay };
+  const updateKeys = MEMBERSHIP_FIELDS.filter((field) => Object.hasOwn(updateFields, field));
+  const assignments = updateKeys.map((field) => `${field} = ?`).join(", ");
+  await env.DB.prepare(
+    `UPDATE membership_applications SET ${assignments}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`
+  ).bind(...updateKeys.map((field) => updateFields[field]), applicationId).run();
+  if (existingCard) {
+    if (existingCard.membership_status !== "active" || existingCard.card_status !== "active") {
+      await env.DB.prepare(
+        "UPDATE membership_cards SET membership_status = 'active', card_status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+      ).bind(existingCard.id).run();
+    }
+    const updatedApp = await env.DB.prepare("SELECT * FROM membership_applications WHERE id = ?").bind(applicationId).first();
+    const updatedCard = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
+    return json(request, env, {
+      success: true,
+      already_issued: true,
+      message: `Application approved. Membership card ${updatedCard.membership_number} is linked.`,
+      application: { ...updatedApp, card: formatCardResponse(updatedCard) },
+      card: formatCardResponse(updatedCard)
+    });
+  }
+  const seqRow = await env.DB.prepare(`
+    UPDATE membership_sequences
+    SET last_number = MAX(last_number, COALESCE((SELECT MAX(seq_number) FROM membership_cards), 0)) + 1,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE id = 'member_card'
+    RETURNING last_number
+  `).first();
+  const seq = Number(seqRow?.last_number);
+  if (!Number.isInteger(seq) || seq < 1) {
+    return errorJson(request, env, "Unable to allocate a unique membership number.", 500);
+  }
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const membershipNumber = `ACT-${year}-${String(seq).padStart(4, "0")}`;
+  const memberSlug = membershipNumber;
+  const memberSince = typeof existing.joined_at === "string" && /^\d{4}-\d{2}-\d{2}/.test(existing.joined_at)
+    ? existing.joined_at.slice(0, 10)
+    : now.toISOString().slice(0, 10);
+  const cardIssueDate = now.toISOString().slice(0, 10);
+  const validUntil = new Date(Date.UTC(now.getUTCFullYear() + 1, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
+  const verificationUrl = `${publicSiteBase(env)}/m/${encodeURIComponent(memberSlug)}`;
+  const cardId = crypto.randomUUID();
+  let alreadyIssued = false;
+  try {
+    await env.DB.prepare(`
+      INSERT INTO membership_cards (
+        id, application_id, seq_number, membership_number, member_slug,
+        membership_category, member_since, card_issue_date, valid_until,
+        membership_status, card_status, verification_url
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'active', ?)
+    `).bind(
+      cardId, applicationId, seq, membershipNumber, memberSlug,
+      "Annual Member", memberSince, cardIssueDate, validUntil, verificationUrl
+    ).run();
+  } catch (error) {
+    const racedCard = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
+    if (racedCard) {
+      alreadyIssued = true;
+    } else {
+      throw error;
+    }
+  }
+  const updatedApp = await env.DB.prepare("SELECT * FROM membership_applications WHERE id = ?").bind(applicationId).first();
+  const card = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
+  return json(request, env, {
+    success: true,
+    already_issued: alreadyIssued,
+    message: `Membership application approved. Card ${card.membership_number} issued.`,
+    application: { ...updatedApp, card: formatCardResponse(card) },
+    card: formatCardResponse(card)
+  });
+}
+async function handleMemberPhotoUpload(request, env, applicationId) {
+  if (!env.MEMBER_IMAGES) return errorJson(request, env, "R2 binding MEMBER_IMAGES is missing.", 500);
+  if (!applicationId || applicationId.length > 128 || applicationId.includes("/") || applicationId.includes("..")) {
+    return errorJson(request, env, "Invalid membership application ID.", 400);
+  }
+  const admin = await requireAdmin(request, env);
+  const headerToken = request.headers.get("X-Upload-Token")?.trim() || "";
+  if (!admin && !headerToken && request.headers.get("Content-Type")?.includes("multipart/form-data") !== true) {
+    return errorJson(request, env, "Unauthorized photo upload.", 401);
+  }
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return errorJson(request, env, "Send the image as multipart/form-data.", 400);
+  }
+  const uploadToken = headerToken || (typeof form.get("upload_token") === "string" ? form.get("upload_token").trim() : "");
+  if (!admin) {
+    if (!env.SESSION_SECRET) return errorJson(request, env, "SESSION_SECRET is not configured.", 500);
+    if (!uploadToken) return errorJson(request, env, "Unauthorized photo upload.", 401);
+    const tokenPayload = await verifySession(uploadToken, env.SESSION_SECRET);
+    if (!tokenPayload || tokenPayload.purpose !== "member_photo_upload") {
+      return errorJson(request, env, "Invalid or expired upload token.", 401);
+    }
+    if (String(tokenPayload.application_id) !== applicationId) {
+      return errorJson(request, env, "Upload token does not match this application.", 403);
+    }
+  }
+  const existing = await env.DB.prepare(
+    "SELECT id, photo_url FROM membership_applications WHERE id = ?"
+  ).bind(applicationId).first();
+  if (!existing) return errorJson(request, env, "Membership application not found.", 404);
+  if (!admin && typeof existing.photo_url === "string" && existing.photo_url.trim()) {
+    return errorJson(request, env, "A profile photo has already been uploaded for this application.", 409);
+  }
+  const file = form.get("file") || form.get("image") || form.get("photo");
+  if (!file || typeof file.arrayBuffer !== "function") {
+    return errorJson(request, env, "Attach an image using the file, image, or photo form field.", 400);
+  }
+  if (!file.size || file.size > MAX_IMAGE_SIZE) {
+    return errorJson(request, env, "Image must be smaller than or equal to 5 MB.", 400);
+  }
+  const declaredType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+  if (!IMAGE_TYPES.has(declaredType)) {
+    return errorJson(request, env, "Only JPEG, PNG and WebP images are supported.", 400);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_IMAGE_SIZE) {
+    return errorJson(request, env, "Image must be smaller than or equal to 5 MB.", 400);
+  }
+  const actualType = detectedImageType(bytes);
+  if (!actualType || actualType !== declaredType) {
+    return errorJson(request, env, "The uploaded file content does not match its image type.", 400);
+  }
+  const key = `members/${applicationId}/${crypto.randomUUID()}.${extensionForType(actualType)}`;
+  const photoUrl = memberImageUrl(request, env, key);
+  try {
+    await env.MEMBER_IMAGES.put(key, bytes, {
+      httpMetadata: {
+        contentType: actualType,
+        cacheControl: "public, max-age=31536000, immutable"
+      },
+      customMetadata: { applicationId }
+    });
+  } catch (error) {
+    console.error("R2 member photo upload error:", error?.name, error?.message);
+    return errorJson(request, env, "Unable to upload the profile photo.", 500);
+  }
+  try {
+    const result = await env.DB.prepare(
+      "UPDATE membership_applications SET photo_url = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(photoUrl, applicationId).run();
+    if (!result.meta?.changes) {
+      await env.MEMBER_IMAGES.delete(key);
+      return errorJson(request, env, "Membership application not found.", 404);
+    }
+  } catch (error) {
+    try {
+      await env.MEMBER_IMAGES.delete(key);
+    } catch (cleanupError) {
+      console.error("R2 member photo rollback error:", cleanupError?.name, cleanupError?.message);
+    }
+    console.error("Member photo database update error:", error?.name, error?.message);
+    return errorJson(request, env, "Unable to save the profile photo reference.", 500);
+  }
+  if (admin && existing.photo_url && existing.photo_url !== photoUrl) {
+    try {
+      await removeMemberR2Object(env, existing.photo_url);
+    } catch (cleanupError) {
+      console.error("Previous member photo cleanup error:", cleanupError?.name, cleanupError?.message);
+    }
+  }
+  return json(request, env, {
+    success: true,
+    message: "Profile photo uploaded successfully.",
+    key,
+    photo_url: photoUrl,
+    url: photoUrl
+  }, 201);
 }
 function detectedImageType(bytes) {
   if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
@@ -1434,7 +1730,7 @@ async function fetchHandler(request, env, context) {
       status: 204,
       headers: responseHeaders(request, env, {
         "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Token",
         "Access-Control-Max-Age": "86400"
       })
     });
@@ -1840,6 +2136,68 @@ async function fetchHandler(request, env, context) {
     }
     return errorJson(request, env, "Method not allowed.", 405);
   }
+  const memberVerifyMatch = path.match(/^\/members\/verify\/([^/]+)$/);
+  if (memberVerifyMatch && method === "GET") {
+    let slug;
+    try {
+      slug = decodeURIComponent(memberVerifyMatch[1]).trim();
+    } catch {
+      return errorJson(request, env, "Invalid verification code.", 400);
+    }
+    if (!slug || slug.length > 128) {
+      return errorJson(request, env, "Membership credential not found.", 404);
+    }
+    try {
+      await ensureMembershipCardTables(env);
+      const row = await env.DB.prepare(`
+        SELECT
+          c.membership_number,
+          c.member_slug,
+          c.membership_category,
+          c.member_since,
+          c.card_issue_date,
+          c.valid_until,
+          c.membership_status,
+          c.card_status,
+          c.verification_url,
+          a.name,
+          a.photo_url,
+          a.status AS application_status
+        FROM membership_cards c
+        INNER JOIN membership_applications a ON a.id = c.application_id
+        WHERE lower(c.member_slug) = lower(?) OR lower(c.membership_number) = lower(?)
+        LIMIT 1
+      `).bind(slug, slug).first();
+      if (!row || row.application_status !== "Approved") {
+        return errorJson(request, env, "Membership credential not found.", 404);
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const isExpired = Boolean(row.valid_until && row.valid_until < todayIso);
+      const effectiveMembershipStatus = isExpired ? "expired" : row.membership_status;
+      const isValid = effectiveMembershipStatus === "active" && row.card_status === "active";
+      return json(request, env, {
+        success: true,
+        valid: isValid,
+        verified_at: new Date().toISOString(),
+        member: {
+          full_name: row.name,
+          photo_url: row.photo_url || null,
+          membership_number: row.membership_number,
+          member_slug: row.member_slug,
+          membership_category: row.membership_category,
+          member_since: row.member_since,
+          card_issue_date: row.card_issue_date,
+          valid_until: row.valid_until,
+          membership_status: effectiveMembershipStatus,
+          card_status: row.card_status,
+          verification_url: row.verification_url
+        }
+      });
+    } catch (error) {
+      console.error("Member verification error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to verify membership credential.", 500);
+    }
+  }
   if (path === "/members/public" && method === "GET") {
     try {
       const result = await env.DB.prepare(`
@@ -1871,10 +2229,16 @@ async function fetchHandler(request, env, context) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(id, data.name, data.email, data.mobile, data.age, data.city || "", data.occupation, data.photo_url || "").run();
       scheduleAdminNotification(context, env, "membership_submission", data.name);
+      const uploadToken = env.SESSION_SECRET ? await signSession({
+        purpose: "member_photo_upload",
+        application_id: id,
+        exp: Math.floor(Date.now() / 1e3) + 600
+      }, env.SESSION_SECRET) : void 0;
       return json(request, env, {
         success: true,
         message: "Membership application submitted successfully.",
-        application_id: id
+        application_id: id,
+        ...(uploadToken ? { upload_token: uploadToken } : {})
       }, 201);
     } catch (error) {
       console.error("Membership submission error:", error?.name, error?.message);
@@ -1885,13 +2249,73 @@ async function fetchHandler(request, env, context) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     try {
-      const result = await env.DB.prepare(
-        "SELECT * FROM membership_applications ORDER BY joined_at DESC"
-      ).all();
-      return json(request, env, { success: true, total: result.results.length, applications: result.results });
+      await ensureMembershipCardTables(env);
+      const [appsResult, cardsResult] = await Promise.all([
+        env.DB.prepare("SELECT * FROM membership_applications ORDER BY joined_at DESC").all(),
+        env.DB.prepare("SELECT * FROM membership_cards").all()
+      ]);
+      const cardsByApp = /* @__PURE__ */ new Map();
+      for (const card of cardsResult.results || []) {
+        cardsByApp.set(card.application_id, formatCardResponse(card));
+      }
+      const applications = (appsResult.results || []).map((application) => ({
+        ...application,
+        card: cardsByApp.get(application.id) || null
+      }));
+      return json(request, env, { success: true, total: applications.length, applications });
     } catch (error) {
       console.error("Membership list error:", error?.name, error?.message);
       return errorJson(request, env, "Unable to fetch membership applications.", 500);
+    }
+  }
+  if (path.startsWith("/member-images/") && method === "GET") {
+    if (!env.MEMBER_IMAGES) return errorJson(request, env, "R2 binding MEMBER_IMAGES is missing.", 500);
+    let key;
+    try {
+      key = decodeURIComponent(path.slice("/member-images/".length));
+    } catch {
+      return errorJson(request, env, "Invalid image path.", 400);
+    }
+    if (!/^members\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) || key.includes("..")) {
+      return errorJson(request, env, "Member image not found.", 404);
+    }
+    try {
+      const object = await env.MEMBER_IMAGES.get(key);
+      if (!object) return errorJson(request, env, "Member image not found.", 404);
+      const headers = responseHeaders(request, env, {
+        "Content-Type": object.httpMetadata?.contentType || "application/octet-stream",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff"
+      });
+      if (object.httpEtag) headers.set("ETag", object.httpEtag);
+      return new Response(object.body, { status: 200, headers });
+    } catch (error) {
+      console.error("R2 member image fetch error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to load member image.", 500);
+    }
+  }
+  const membershipPhotoMatch = path.match(/^\/membership-applications\/([^/]+)\/photo$/);
+  if (membershipPhotoMatch) {
+    if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
+    const applicationId = decodeURIComponent(membershipPhotoMatch[1]);
+    try {
+      return await handleMemberPhotoUpload(request, env, applicationId);
+    } catch (error) {
+      console.error("Membership photo upload error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to upload member profile photo.", 500);
+    }
+  }
+  const membershipApproveMatch = path.match(/^\/membership-applications\/([^/]+)\/approve$/);
+  if (membershipApproveMatch) {
+    if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const applicationId = decodeURIComponent(membershipApproveMatch[1]);
+    try {
+      return await approveMembershipApplication(request, env, applicationId);
+    } catch (error) {
+      console.error("Membership approval error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to approve membership application.", 500);
     }
   }
   const membershipMatch = path.match(/^\/membership-applications\/([^/]+)$/);
@@ -1900,11 +2324,15 @@ async function fetchHandler(request, env, context) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     if (method === "GET") {
+      await ensureMembershipCardTables(env);
       const application = await env.DB.prepare(
         "SELECT * FROM membership_applications WHERE id = ?"
       ).bind(applicationId).first();
       if (!application) return errorJson(request, env, "Membership application not found.", 404);
-      return json(request, env, { success: true, application });
+      const card = await env.DB.prepare(
+        "SELECT * FROM membership_cards WHERE application_id = ?"
+      ).bind(applicationId).first();
+      return json(request, env, { success: true, application: { ...application, card: formatCardResponse(card) } });
     }
     if (method === "PATCH") {
       const parsed = await readJson(request);
@@ -1914,21 +2342,54 @@ async function fetchHandler(request, env, context) {
       const data = validation.data;
       const fields = MEMBERSHIP_FIELDS.filter((field) => Object.hasOwn(data, field));
       if (!fields.length) return errorJson(request, env, "No valid fields provided for update.", 400);
+      if (data.status === "Approved") {
+        try {
+          return await approveMembershipApplication(request, env, applicationId, {
+            publicDisplay: Object.hasOwn(data, "public_display") ? data.public_display : 1,
+            extraFields: data
+          });
+        } catch (error) {
+          console.error("Membership approval error:", error?.name, error?.message);
+          return errorJson(request, env, "Unable to approve membership application.", 500);
+        }
+      }
+      await ensureMembershipCardTables(env);
       const existing = await env.DB.prepare("SELECT id FROM membership_applications WHERE id = ?").bind(applicationId).first();
       if (!existing) return errorJson(request, env, "Membership application not found.", 404);
       try {
         const assignments = fields.map((field) => `${field} = ?`).join(", ");
         await env.DB.prepare(`UPDATE membership_applications SET ${assignments}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`).bind(...fields.map((field) => data[field]), applicationId).run();
+        if (data.status === "Rejected" || data.status === "Pending Approval") {
+          const nextCardStatus = data.status === "Rejected" ? "revoked" : "inactive";
+          const nextMembershipStatus = data.status === "Rejected" ? "suspended" : "pending";
+          await env.DB.prepare(
+            "UPDATE membership_cards SET membership_status = ?, card_status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE application_id = ?"
+          ).bind(nextMembershipStatus, nextCardStatus, applicationId).run();
+        }
         const updated = await env.DB.prepare("SELECT * FROM membership_applications WHERE id = ?").bind(applicationId).first();
-        return json(request, env, { success: true, message: "Membership application updated successfully.", application: updated });
+        const card = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
+        return json(request, env, { success: true, message: "Membership application updated successfully.", application: { ...updated, card: formatCardResponse(card) } });
       } catch (error) {
         console.error("Membership update error:", error?.name, error?.message);
         return errorJson(request, env, "Unable to update membership application.", 500);
       }
     }
     if (method === "DELETE") {
+      await ensureMembershipCardTables(env);
+      const existing = await env.DB.prepare(
+        "SELECT id, photo_url FROM membership_applications WHERE id = ?"
+      ).bind(applicationId).first();
+      if (!existing) return errorJson(request, env, "Membership application not found.", 404);
+      await env.DB.prepare("DELETE FROM membership_cards WHERE application_id = ?").bind(applicationId).run();
       const result = await env.DB.prepare("DELETE FROM membership_applications WHERE id = ?").bind(applicationId).run();
       if (!result.meta.changes) return errorJson(request, env, "Membership application not found.", 404);
+      if (existing.photo_url) {
+        try {
+          await removeMemberR2Object(env, existing.photo_url);
+        } catch (cleanupError) {
+          console.error("R2 member photo delete error:", cleanupError?.name, cleanupError?.message);
+        }
+      }
       return json(request, env, { success: true, message: "Membership application deleted successfully." });
     }
     return errorJson(request, env, "Method not allowed.", 405);

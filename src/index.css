@@ -93,3 +93,76 @@
 .blood-information-section{display:block;margin:58px 0 18px;padding-top:38px;border-top:1px solid #e8e3da}.blood-info-heading{max-width:760px;margin:0 auto 30px;text-align:center}.blood-info-heading .blood-kicker,.blood-info-section-heading .blood-kicker{justify-content:center}.blood-info-heading h2,.blood-info-section-heading h2{margin:11px 0 8px;color:#172f52;font-family:var(--serif);font-size:clamp(28px,3.4vw,40px);font-weight:500;line-height:1.16}.blood-info-heading p,.blood-info-section-heading p{max-width:680px;margin:0 auto;color:#718091;font-size:12px;line-height:1.7}.blood-info-overview{display:grid;grid-template-columns:minmax(260px,.78fr) minmax(0,1.22fr);gap:24px;align-items:stretch}.blood-information-image{position:static;display:flex;flex-direction:column;margin:0;background:#f8f5ec;border:1px solid #ebe5d8}.blood-information-image img{width:100%;height:auto;flex:1;min-height:300px;max-height:480px;object-fit:cover;object-position:center}.blood-information-image figcaption{padding:12px 15px;color:#718091;font-size:10px;line-height:1.6}.blood-eligibility-card{padding:23px;background:#f8f5ec;border:1px solid #e7dfce}.blood-eligibility-title{display:flex;align-items:center;gap:12px;margin-bottom:17px}.blood-eligibility-title>span,.blood-benefit-grid article>span,.blood-process-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;background:#eee5d0;color:#9b8049}.blood-eligibility-title .blood-kicker{font-size:9px}.blood-eligibility-title h3{margin:4px 0 0;color:#172f52;font-family:var(--serif);font-size:22px;font-weight:500}.blood-eligibility-table-wrap{overflow:auto}.blood-eligibility-table{width:100%;border-collapse:collapse;background:#fff}.blood-eligibility-table th,.blood-eligibility-table td{padding:11px 12px;border-bottom:1px solid #ebe8e1;text-align:left;vertical-align:top;font-size:11px;line-height:1.55}.blood-eligibility-table th{width:155px;color:#172f52;font-weight:700}.blood-eligibility-table td{color:#5d6c7a}.blood-eligibility-table tr:last-child th,.blood-eligibility-table tr:last-child td{border-bottom:0}.blood-eligibility-caveat{margin:13px 0 0;color:#73808b;font-size:10px;line-height:1.65}.blood-donation-benefits,.blood-donation-process{margin-top:52px}.blood-info-section-heading{margin-bottom:21px}.blood-info-section-heading h2{font-size:clamp(25px,3vw,34px)}.blood-benefit-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.blood-benefit-grid article{min-height:170px;padding:20px;background:#f8f5ec;border:1px solid #ece5d8}.blood-benefit-grid article>span{width:38px;height:38px}.blood-benefit-grid h3{margin:14px 0 7px;color:#172f52;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;letter-spacing:0}.blood-benefit-grid p{margin:0;color:#718091;font-size:11px;line-height:1.7}.blood-donation-process{padding:30px;background:linear-gradient(110deg,#f8f2ec,#eef3f8);border:1px solid #e7e7e4}.blood-process-steps{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:27px 0 0;padding:0;list-style:none}.blood-process-steps:before{content:'';position:absolute;top:20px;left:16.5%;right:16.5%;border-top:1px dashed #c5a15a80}.blood-process-steps li{position:relative;display:grid;justify-items:center;align-content:start;text-align:center}.blood-process-icon{position:relative;z-index:1;width:44px;height:44px;border:1px solid #dfd0ad;border-radius:50%;background:#fffdf8}.blood-process-steps small{margin-top:12px;color:#a1844a;font-size:9px;font-weight:700;letter-spacing:.12em}.blood-process-steps h3{margin:5px 0;color:#172f52;font-family:var(--serif);font-size:20px}.blood-process-steps p{max-width:245px;margin:0;color:#718091;font-size:11px;line-height:1.65}.blood-information-source{margin:20px 0 0;color:#78828c;font-size:10px;line-height:1.65}.blood-information-source a{color:#172f52;text-decoration:underline;text-underline-offset:2px}.blood-information-source a:hover{color:#a28248}@media(max-width:760px){.blood-information-section{margin-top:40px;padding-top:26px}.blood-info-overview{grid-template-columns:1fr}.blood-information-image{max-width:480px;width:100%;margin-inline:auto}.blood-information-image img{min-height:0;max-height:none;aspect-ratio:1.25/1}.blood-eligibility-card{padding:17px}.blood-eligibility-table th{width:112px}.blood-benefit-grid{grid-template-columns:1fr}.blood-benefit-grid article{min-height:0}.blood-donation-process{padding:22px 17px}.blood-process-steps{grid-template-columns:1fr;gap:20px}.blood-process-steps:before{top:24px;bottom:70px;left:22px;right:auto;height:auto;border-top:0;border-left:1px dashed #c5a15a80}.blood-process-steps li{grid-template-columns:44px 1fr;column-gap:13px;justify-items:start;text-align:left}.blood-process-icon{grid-column:1;grid-row:1/4}.blood-process-steps small,.blood-process-steps h3,.blood-process-steps p{grid-column:2}.blood-process-steps small{margin-top:0}.blood-process-steps h3{margin:3px 0;font-size:18px}.blood-process-steps p{max-width:none}}
 .privacy-policy{max-width:880px}.privacy-policy-section{padding-bottom:9px}.privacy-policy h2{margin:28px 0 9px;color:var(--navy);font-size:22px}.privacy-policy p,.privacy-policy li{color:#657382;font-size:12px;line-height:1.8}.privacy-policy p{margin:0 0 10px}.privacy-policy ul{display:grid;gap:8px;margin:9px 0 12px;padding-left:21px}.privacy-policy li::marker{color:#a28248}.privacy-policy-contact{margin-top:30px;padding:20px 22px;background:#f5f1e8;border-left:2px solid #c7a75f}.privacy-policy-contact h2{margin-top:0}.privacy-policy-contact a{color:#172f52;font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .blood-donation-process .blood-info-section-heading{text-align:center}
+.member-photo-field{display:grid;gap:7px}
+.member-photo-label{color:#4d5967;font-size:10px;font-weight:700}
+.member-photo-input{display:none}
+.member-photo-dropzone{width:100%;padding:12px 14px;display:flex;align-items:center;gap:12px;border:1px dashed #d6ceb9;background:#f8f5ec;color:var(--navy);text-align:left;transition:border-color .2s,background .2s}
+.member-photo-dropzone:hover:not(:disabled){border-color:var(--gold);background:#f3ede0}
+.member-photo-dropzone:disabled{opacity:.6;cursor:wait}
+.member-photo-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border:1px solid #dfd3b5;border-radius:50%;background:#fffdf9;color:#9b8049}
+.member-photo-copy{display:grid;gap:2px;min-width:0}
+.member-photo-copy strong{font-size:11px;font-weight:700;color:var(--navy)}
+.member-photo-copy small{font-size:9px;color:var(--muted);line-height:1.45}
+.member-photo-preview-card{padding:11px 12px;display:flex;align-items:center;gap:12px;border:1px solid #e4e2dc;background:#f8f5ec}
+.member-photo-preview{width:54px;height:54px;flex:none;border-radius:50%;object-fit:cover;border:1px solid #d9cfb6;background:#fff}
+.member-photo-meta{flex:1;min-width:0;display:grid;gap:3px}
+.member-photo-meta strong{font-size:11px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-photo-meta>span{font-size:9px;color:var(--muted)}
+.member-photo-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:4px}
+.member-photo-action{min-height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:5px;border:1px solid #d6d1c6;background:#fff;color:var(--navy);font-size:10px;font-weight:700;transition:border-color .2s,background .2s}
+.member-photo-action:hover:not(:disabled){border-color:var(--gold);background:#fffdf9}
+.member-photo-remove{color:#9e3d32;border-color:#e4c5c0}
+.member-photo-remove:hover:not(:disabled){border-color:#c6786f;background:#fbefed}
+.member-upload-progress{display:grid;gap:5px;font-size:10px;color:var(--navy);font-weight:600}
+.member-upload-bar{height:4px;overflow:hidden;background:#e8e3d6}
+.member-upload-bar i{display:block;height:100%;background:var(--gold);transition:width .2s}
+@media(max-width:480px){.member-photo-preview-card{align-items:flex-start}.member-photo-dropzone{padding:11px 12px}}
+.verify-page{min-height:72vh;padding:132px 20px 84px;background:#fffdf9}
+.verify-page-shell{width:min(680px,100%);margin-inline:auto}
+.verify-page-heading{text-align:center;margin-bottom:28px}
+.verify-page-heading .eyebrow{justify-content:center}
+.verify-page-heading h1{margin:12px 0 8px;color:var(--navy);font-size:clamp(2rem,4vw,2.9rem)}
+.verify-page-heading p{margin:0;color:var(--muted);font-size:13px}
+.verify-card{background:#fff;border:1px solid #dfd3b8;border-radius:8px;overflow:hidden;box-shadow:0 18px 50px rgba(20,44,78,.08)}
+.verify-state-card{padding:52px 24px;display:grid;justify-items:center;gap:10px;text-align:center;color:var(--navy)}
+.verify-state-card h2{margin:4px 0 0;font-size:22px}
+.verify-state-card p{margin:0;font-size:12px}
+.verify-card-header{padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:14px;background:#142c4e;border-bottom:2px solid #c5a15a;color:#fff}
+.verify-brand{display:flex;align-items:center;gap:12px;min-width:0}
+.verify-brand-logo{width:44px;height:44px;flex:none;padding:4px;border-radius:50%;background:#fff;display:grid;place-items:center}
+.verify-brand-logo img{width:100%;height:100%;object-fit:contain}
+.verify-brand strong,.verify-brand span{display:block}
+.verify-brand strong{font-size:12px;font-weight:700;letter-spacing:.08em;color:#fff}
+.verify-brand span{margin-top:3px;font-size:10px;color:#c7d3df}
+.verify-header-badge{flex:none;padding:6px 12px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;background:#fff;color:#142c4e;font-size:10px;font-weight:700;letter-spacing:.05em}
+.verify-header-badge.is-active svg{color:#287246}
+.verify-header-badge.is-inactive,.verify-header-badge.verify-badge-invalid{background:#fbefed;color:#9e3d32}
+.verify-status-banner{padding:14px 24px;display:flex;align-items:flex-start;gap:11px;border-bottom:1px solid #ece8de}
+.verify-status-banner.is-active{background:#edf6ee;color:#1f5e3b;border-bottom-color:#d7e9da}
+.verify-status-banner.is-invalid{background:#fbefed;color:#9e3d32;border-bottom-color:#eed4cf}
+.verify-status-banner svg{flex:none;margin-top:2px}
+.verify-status-banner strong,.verify-status-banner span{display:block}
+.verify-status-banner strong{font-size:13px}
+.verify-status-banner span{margin-top:2px;font-size:11px;opacity:.9;line-height:1.5}
+.verify-member-hero{padding:26px 24px;display:flex;align-items:center;gap:20px}
+.verify-avatar{width:80px;height:80px;flex:none;border-radius:50%;border:2px solid #c5a15a;background:#f8f5ec;display:grid;place-items:center;overflow:hidden;color:#9b8049;font-family:var(--serif);font-size:26px;font-weight:500}
+.verify-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.verify-member-identity{min-width:0}
+.verify-category-pill{display:inline-block;padding:4px 9px;border-radius:3px;background:#f5efe0;color:#8c703b;font-size:9px;font-weight:700;letter-spacing:.08em}
+.verify-member-identity h2{margin:8px 0 6px;color:var(--navy);font-size:clamp(24px,3.6vw,32px);line-height:1.15;overflow-wrap:anywhere}
+.verify-member-number{margin:0;display:inline-flex;align-items:center;gap:7px;color:#586675;font-size:12px}
+.verify-member-number strong{color:var(--navy)}
+.verify-details-grid{margin:0 24px;padding:22px 0;border-top:1px solid #ece8de;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 24px}
+.verify-details-grid>div{min-width:0}
+.verify-details-grid dt{margin-bottom:5px;color:#78838f;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.verify-details-grid dd{margin:0;color:var(--navy);font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.verify-date-value{display:inline-flex;align-items:center;gap:6px}
+.verify-date-value svg{color:#9b8049}
+.verify-status-pill{display:inline-block;padding:4px 9px;border-radius:3px;font-size:10px;font-weight:700;letter-spacing:.05em}
+.verify-status-pill.is-active{background:#e7f4ea;color:#1f643b}
+.verify-status-pill.is-inactive{background:#fbefed;color:#9e3d32}
+.verify-empty-body{padding:26px 24px;display:grid;justify-items:start;gap:14px}
+.verify-empty-body p{margin:0;font-size:13px}
+.verify-card-footer{padding:14px 24px;display:flex;align-items:center;gap:8px;background:#f7f4eb;border-top:1px solid #ece8de;color:#5f6c79;font-size:11px;line-height:1.5}
+.verify-card-footer svg{flex:none;color:#9b8049}
+@media(max-width:560px){.verify-page{padding:112px 14px 60px}.verify-card-header{padding:16px 18px;flex-direction:column;align-items:flex-start}.verify-status-banner{padding:13px 18px}.verify-member-hero{padding:20px 18px;gap:14px}.verify-avatar{width:68px;height:68px;font-size:22px}.verify-details-grid{margin:0 18px;padding:18px 0;grid-template-columns:1fr;gap:14px}.verify-card-footer{padding:13px 18px;align-items:flex-start}}

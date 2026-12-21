@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { addMember as submitMember, deleteMember as removeMember, getApprovedMembers, getMembers, updateMember as saveMemberChanges, type Member, type MemberChanges, type NewMember } from '../services/memberService'
+import { addMember as submitMember, approveMember as approveMemberApplication, deleteMember as removeMember, getApprovedMembers, getMembers, updateMember as saveMemberChanges, uploadMemberPhoto as uploadPhoto, type CreatedMember, type Member, type MemberChanges, type MembershipCard, type NewMember } from '../services/memberService'
 
 type MemberContextValue = {
   members: Member[]
@@ -10,7 +10,9 @@ type MemberContextValue = {
   publicMembersError: string
   refreshApplications: () => Promise<void>
   refreshPublicMembers: () => Promise<void>
-  addMember: (member: NewMember) => Promise<void>
+  addMember: (member: NewMember) => Promise<CreatedMember>
+  uploadMemberPhoto: (applicationId: string, file: File, uploadToken?: string, onProgress?: (percent: number) => void) => Promise<{ key: string; photoUrl: string }>
+  approveMember: (id: string) => Promise<{ card: MembershipCard | null; alreadyIssued: boolean; message: string }>
   updateMember: (id: string, changes: MemberChanges) => Promise<void>
   deleteMember: (id: string) => Promise<void>
 }
@@ -53,14 +55,26 @@ export function MemberProvider({ children }: { children: ReactNode }) {
 
   const addMember = async (input: NewMember) => submitMember(input)
 
+  const uploadMemberPhoto = async (applicationId: string, file: File, uploadToken?: string, onProgress?: (percent: number) => void) => uploadPhoto(applicationId, file, uploadToken, onProgress)
+
+  const approveMember = async (id: string) => {
+    const result = await approveMemberApplication(id)
+    setMembers(result.members)
+    await refreshPublicMembers()
+    return { card: result.card, alreadyIssued: result.alreadyIssued, message: result.message }
+  }
+
   const updateMember = async (id: string, changes: MemberChanges) => {
     setMembers(await saveMemberChanges(id, changes))
     if (changes.status !== undefined || changes.publicDisplay !== undefined) await refreshPublicMembers()
   }
 
-  const deleteMember = async (id: string) => setMembers(await removeMember(id))
+  const deleteMember = async (id: string) => {
+    setMembers(await removeMember(id))
+    await refreshPublicMembers()
+  }
 
-  return <MemberContext.Provider value={{ members, approvedMembers, applicationsReady, applicationsError, publicMembersReady, publicMembersError, refreshApplications, refreshPublicMembers, addMember, updateMember, deleteMember }}>{children}</MemberContext.Provider>
+  return <MemberContext.Provider value={{ members, approvedMembers, applicationsReady, applicationsError, publicMembersReady, publicMembersError, refreshApplications, refreshPublicMembers, addMember, uploadMemberPhoto, approveMember, updateMember, deleteMember }}>{children}</MemberContext.Provider>
 }
 
 export function useMembers() {

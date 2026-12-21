@@ -1,4 +1,4 @@
-﻿import { useEffect } from 'react'
+import { useEffect } from 'react'
 import { Activity, ArrowUpRight, ClipboardList, UsersRound, UserRoundCheck, HeartPulse } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useActivities } from '../../context/ActivityContext'
