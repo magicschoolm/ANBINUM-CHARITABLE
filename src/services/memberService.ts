@@ -1,4 +1,4 @@
-import { apiRequest } from './api'
+import { API_BASE_URL, apiRequest } from './api'
 import { fromIdCardApi, resolvePhotoUrl, type ApiIdCard, type IdCard } from './idCardService'
 
 export type MemberStatus = 'Approved' | 'Pending Approval' | 'Rejected'
