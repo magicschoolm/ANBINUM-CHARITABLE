@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlertCircle, Calendar, CheckCircle2, Clock3, CreditCard, ShieldAlert, ShieldCheck } from 'lucide-react'
-import { verifyMembershipCard, type VerifiedMembershipCard } from './services/memberService'
+import { generateQrPng, verifyIdCard, type VerifiedIdCard } from './services/idCardService'
 
 const trustLogo = '/anbinum-logo.webp'
 
@@ -37,7 +37,8 @@ export function MemberVerificationPage() {
   const { slug = '' } = useParams<{ slug: string }>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [credential, setCredential] = useState<VerifiedMembershipCard | null>(null)
+  const [credential, setCredential] = useState<VerifiedIdCard | null>(null)
+  const [qrUrl, setQrUrl] = useState('')
   const [photoFailed, setPhotoFailed] = useState(false)
 
   useEffect(() => {
@@ -53,7 +54,7 @@ export function MemberVerificationPage() {
       return
     }
 
-    void verifyMembershipCard(slug.trim())
+    void verifyIdCard(slug.trim())
       .then(result => {
         if (!active) return
         setCredential(result)
@@ -69,10 +70,24 @@ export function MemberVerificationPage() {
     return () => { active = false }
   }, [slug])
 
+  useEffect(() => {
+    let active = true
+    const targetUrl = credential?.member?.verificationUrl || (typeof window !== 'undefined' ? window.location.href : '')
+    if (!credential?.member || !targetUrl) {
+      setQrUrl('')
+      return
+    }
+    void generateQrPng(targetUrl)
+      .then(url => { if (active) setQrUrl(url) })
+      .catch(() => { if (active) setQrUrl('') })
+    return () => { active = false }
+  }, [credential])
+
   const member = credential?.member
   const isVerifiedActive = Boolean(credential?.valid)
   const isExpired = member?.membershipStatus === 'expired'
   const isRevoked = member?.cardStatus === 'revoked'
+  const roleLabel = member?.personType === 'TRUSTEE' ? 'Trustee' : member?.personType === 'VOLUNTEER' ? 'Volunteer' : 'Member'
 
   return <section className="verify-page" aria-labelledby="verify-heading">
     <div className="verify-page-shell">
@@ -135,47 +150,65 @@ export function MemberVerificationPage() {
           <div className={`verify-status-banner ${isVerifiedActive ? 'is-active' : 'is-invalid'}`}>
             {isVerifiedActive ? <CheckCircle2 size={19}/> : <ShieldAlert size={19}/>}
             <div>
-              <strong>{isVerifiedActive ? 'Active Member' : isRevoked ? 'Card Revoked' : isExpired ? 'Membership Expired' : 'Membership Inactive'}</strong>
+              <strong>{isVerifiedActive ? `Active ${roleLabel}` : isRevoked ? 'Card Revoked' : isExpired ? 'Membership Expired' : 'Credential Inactive'}</strong>
               <span>
                 {isVerifiedActive
-                  ? 'Verified official member of Anbinum Charitable Trust in good standing.'
+                  ? `Verified official ${roleLabel.toLowerCase()} of Anbinum Charitable Trust in good standing.`
                   : isRevoked
-                    ? 'This membership card is no longer active for verification.'
-                    : 'This membership credential is not currently active.'}
+                    ? 'This ID card has been revoked and is no longer active for verification.'
+                    : 'This credential is not currently active.'}
               </span>
             </div>
           </div>
 
           <div className="verify-member-hero">
-            <div className="verify-avatar">
-              {member.photoUrl && !photoFailed ? (
-                <img src={member.photoUrl} alt={`${member.fullName} profile photo`} onError={() => setPhotoFailed(true)}/>
-              ) : (
-                <span>{getInitials(member.fullName)}</span>
-              )}
+            <div className="verify-member-primary">
+              <div className="verify-avatar">
+                {member.photoUrl && !photoFailed ? (
+                  <img src={member.photoUrl} alt={`${member.fullName} profile photo`} onError={() => setPhotoFailed(true)}/>
+                ) : (
+                  <span>{getInitials(member.fullName)}</span>
+                )}
+              </div>
+              <div className="verify-member-identity">
+                <span className="verify-category-pill">
+                  {member.membershipCategory.toUpperCase()}
+                  {member.designation ? ` · ${member.designation.toUpperCase()}` : ''}
+                </span>
+                <h2>{member.fullName}</h2>
+                {member.designation && <p className="verify-member-designation">{member.designation}</p>}
+                <p className="verify-member-number"><CreditCard size={14}/>{member.personType === 'TRUSTEE' ? 'Trustee ID' : 'Membership No'}: <strong>{member.membershipNumber}</strong></p>
+              </div>
             </div>
-            <div className="verify-member-identity">
-              <span className="verify-category-pill">{member.membershipCategory.toUpperCase()}</span>
-              <h2>{member.fullName}</h2>
-              <p className="verify-member-number"><CreditCard size={14}/>Membership No: <strong>{member.membershipNumber}</strong></p>
-            </div>
+            {qrUrl && (
+              <div className="verify-qr-box" aria-label={`QR verification code for ${member.membershipNumber}`}>
+                <img src={qrUrl} alt={`QR code for ${member.membershipNumber}`}/>
+                <span>Scan to verify</span>
+              </div>
+            )}
           </div>
 
           <dl className="verify-details-grid">
             <div>
-              <dt>MEMBERSHIP CATEGORY</dt>
+              <dt>CREDENTIAL CATEGORY</dt>
               <dd>{member.membershipCategory}</dd>
             </div>
+            {member.designation && (
+              <div>
+                <dt>DESIGNATION</dt>
+                <dd>{member.designation}</dd>
+              </div>
+            )}
             <div>
-              <dt>MEMBER SINCE</dt>
+              <dt>{member.personType === 'TRUSTEE' ? 'TRUSTEE SINCE' : member.personType === 'VOLUNTEER' ? 'VOLUNTEER SINCE' : 'MEMBER SINCE'}</dt>
               <dd className="verify-date-value"><Calendar size={13}/>{formatDisplayDate(member.memberSince)}</dd>
             </div>
             <div>
-              <dt>MEMBERSHIP VALIDITY</dt>
-              <dd>{member.validUntil ? `Valid until ${formatDisplayDate(member.validUntil)}` : 'Active'}</dd>
+              <dt>CARD VALIDITY</dt>
+              <dd>{member.validUntil ? `Valid until ${formatDisplayDate(member.validUntil)}` : 'Permanent / Active'}</dd>
             </div>
             <div>
-              <dt>MEMBERSHIP STATUS</dt>
+              <dt>VERIFICATION STATUS</dt>
               <dd>
                 <span className={`verify-status-pill ${member.membershipStatus === 'active' ? 'is-active' : 'is-inactive'}`}>
                   {member.membershipStatus.toUpperCase()}

@@ -6,6 +6,7 @@ import { AddActivity } from './pages/AddActivity'
 import { AdminGallery } from './pages/AdminGallery'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { MembershipApplications } from './pages/MembershipApplications'
+import { AdminTrusteeManagement } from './pages/TrusteeManagement'
 import { AdminVolunteerManagement } from './pages/VolunteerManagement'
 import { BloodConnect } from './pages/BloodConnect'
 import { API_BASE_URL } from '../services/api'
@@ -55,7 +56,10 @@ export function AdminRoutes() {
     case '/admin/volunteers': page = <AdminVolunteerManagement/>; break
     case '/admin/activities': page = <AddActivity/>; break
     case '/admin/gallery': page = <AdminGallery/>; break
-    case '/admin/membership-applications': page = <MembershipApplications/>; break
+    case '/admin/membership-applications': page = <MembershipApplications initialSection="applications"/>; break
+    case '/admin/trustees': page = <AdminTrusteeManagement/>; break
+    case '/admin/id-cards':
+    case '/admin/membership-cards': page = <MembershipApplications initialSection="cards"/>; break
     case '/admin/blood-connect': page = <BloodConnect/>; break
     default: page = <AdminDashboard/>
   }

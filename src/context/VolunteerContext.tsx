@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { addVolunteer as saveVolunteer, deleteVolunteer as removeVolunteer, getVolunteers, updateVolunteer as saveVolunteerChanges, type NewVolunteer, type Volunteer } from '../services/volunteerService'
+import { issueIdCard, type IdCard } from '../services/idCardService'
 
 type VolunteerContextValue = {
   volunteers: Volunteer[]
@@ -8,6 +9,7 @@ type VolunteerContextValue = {
   refreshVolunteers: () => Promise<void>
   addVolunteer: (volunteer: NewVolunteer) => Promise<Volunteer>
   updateVolunteer: (id: string, changes: Partial<Omit<Volunteer, 'id'>>) => Promise<void>
+  issueVolunteerCard: (id: string) => Promise<{ card: IdCard; message: string }>
   deleteVolunteer: (id: string) => Promise<void>
 }
 
@@ -40,11 +42,17 @@ export function VolunteerProvider({ children }: { children: ReactNode }) {
     setVolunteers(await saveVolunteerChanges(id, changes))
   }
 
+  const issueVolunteerCard = async (id: string) => {
+    const result = await issueIdCard('VOLUNTEER', id)
+    setVolunteers(await getVolunteers())
+    return result
+  }
+
   const deleteRecord = async (id: string) => {
     setVolunteers(await removeVolunteer(id))
   }
 
-  return <VolunteerContext.Provider value={{ volunteers, ready, error, refreshVolunteers, addVolunteer, updateVolunteer: updateRecord, deleteVolunteer: deleteRecord }}>{children}</VolunteerContext.Provider>
+  return <VolunteerContext.Provider value={{ volunteers, ready, error, refreshVolunteers, addVolunteer, updateVolunteer: updateRecord, issueVolunteerCard, deleteVolunteer: deleteRecord }}>{children}</VolunteerContext.Provider>
 }
 
 export function useVolunteers() {

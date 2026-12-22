@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { fromIdCardApi, resolvePhotoUrl, type ApiIdCard, type IdCard } from './idCardService'
 
 export type VolunteerStatus = 'Pending' | 'Approved' | 'Rejected'
 export type Occupation = 'Student' | 'Working' | 'Retired'
@@ -13,11 +14,13 @@ export type Volunteer = {
   availability: string[]
   preferredActivities: string
   message: string
+  photoUrl: string
   registeredAt: string
   status: VolunteerStatus
+  card: IdCard | null
 }
 
-export type NewVolunteer = Omit<Volunteer, 'id' | 'registeredAt' | 'status'>
+export type NewVolunteer = Omit<Volunteer, 'id' | 'registeredAt' | 'status' | 'photoUrl' | 'card'>
 
 type ApiVolunteer = {
   id?: number | string
@@ -37,7 +40,9 @@ type ApiVolunteer = {
   message?: string | null
   registered_at?: string
   registration_date?: string
+  photo_url?: string | null
   status: VolunteerStatus
+  card?: ApiIdCard | null
 }
 
 function parseAvailability(value: ApiVolunteer['availability']): string[] {
@@ -63,8 +68,10 @@ function fromApi(row: ApiVolunteer): Volunteer {
     availability: parseAvailability(row.availability),
     preferredActivities: row.preferred_activities || '',
     message: row.message || '',
+    photoUrl: resolvePhotoUrl(row.photo_url),
     registeredAt: row.registration_date ?? row.registered_at ?? '',
-    status: row.status
+    status: row.status,
+    card: fromIdCardApi(row.card)
   }
 }
 
@@ -100,8 +107,10 @@ export async function addVolunteer(input: NewVolunteer): Promise<Volunteer> {
     return {
       id: String(result.volunteerId),
       ...input,
+      photoUrl: '',
       registeredAt: new Date().toISOString(),
-      status: 'Pending'
+      status: 'Pending',
+      card: null
     }
   }
   throw new Error('The application was submitted, but the API returned no volunteer record.')

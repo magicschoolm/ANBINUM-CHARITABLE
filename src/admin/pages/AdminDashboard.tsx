@@ -1,14 +1,16 @@
 import { useEffect } from 'react'
-import { Activity, ArrowUpRight, ClipboardList, UsersRound, UserRoundCheck, HeartPulse } from 'lucide-react'
+import { Activity, ArrowUpRight, ClipboardList, CreditCard, ShieldCheck, UsersRound, UserRoundCheck, HeartPulse } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useActivities } from '../../context/ActivityContext'
 import { useMembers } from '../../context/MemberContext'
 import { useVolunteers } from '../../context/VolunteerContext'
 
 const managementLinks = [
-  { to: '/admin/volunteers', title: 'Volunteer Management', description: 'Search registrations, review details, and update volunteer status.', icon: UsersRound },
+  { to: '/admin/volunteers', title: 'Volunteer Management', description: 'Search registrations, review details, update status, and issue volunteer ID cards.', icon: UsersRound },
   { to: '/admin/activities', title: 'Add an Activity', description: 'Create, update, and remove activity stories shown on the website.', icon: Activity },
-  { to: '/admin/membership-applications', title: 'Membership Applications', description: 'Review membership applications and manage approval status.', icon: ClipboardList },
+  { to: '/admin/membership-applications', title: 'Membership Applications', description: 'Review membership applications, approve members, and issue member ID cards.', icon: ClipboardList },
+  { to: '/admin/trustees', title: 'Trustee Management', description: 'View board trustee positions, edit details, and issue ACT trustee ID cards.', icon: ShieldCheck },
+  { to: '/admin/membership-cards', title: 'Unified ID Cards', description: 'Search, filter, inspect, and revoke issued Trustee, Member, and Volunteer cards.', icon: CreditCard },
   { to: '/admin/blood-connect', title: 'Blood Connect', description: 'Review donor registrations and blood requests. Donor entries may only be deleted.', icon: HeartPulse }
 ]
 

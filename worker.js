@@ -757,10 +757,17 @@ var MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 var IMAGE_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
 var MEMBERSHIP_STATUSES = ["Pending Approval", "Approved", "Rejected"];
 var VOLUNTEER_STATUSES = ["Pending", "Approved", "Rejected"];
+var TRUSTEE_STATUSES = ["Active", "Inactive", "Approved", "Pending", "Suspended", "Revoked"];
 var OCCUPATIONS = ["Student", "Working", "Retired"];
 var ACTIVITY_FIELDS = ["title", "category", "activity_date", "location", "description"];
 var MEMBERSHIP_FIELDS = ["name", "email", "mobile", "age", "city", "occupation", "photo_url", "status", "public_display"];
 var VOLUNTEER_FIELDS = ["full_name", "email", "mobile", "city", "occupation", "preferred_activities", "message"];
+var PERSON_TYPE_META = {
+  TRUSTEE: { code: "T", category: "Trustee", table: "trustees" },
+  MEMBER: { code: "M", category: "Member", table: "membership_applications" },
+  VOLUNTEER: { code: "V", category: "Volunteer", table: "volunteers" }
+};
+var CARD_STATUSES = /* @__PURE__ */ new Set(["active", "revoked", "inactive", "pending", "suspended", "expired"]);
 var encoder = new TextEncoder();
 var ADMIN_PUSH_TYPES = /* @__PURE__ */ new Set(["volunteer_submission", "membership_submission", "blood_request_submission", "blood_donor_submission"]);
 function validatePushSubscription(body) {
@@ -1223,20 +1230,22 @@ function memberImageUrl(request, env, key) {
 function memberObjectKeyFromUrl(photoUrl, env) {
   if (typeof photoUrl !== "string" || !photoUrl.trim()) return null;
   const trimmed = photoUrl.trim();
+  const isAllowedKey = (key) => key.startsWith("members/") || key.startsWith("trustees/");
   try {
     if (!/^https?:\/\//i.test(trimmed)) {
       const rawKey = trimmed.replace(/^\/+/, "");
-      return rawKey.startsWith("members/") ? rawKey : null;
+      return isAllowedKey(rawKey) ? rawKey : null;
     }
     const parsed = new URL(trimmed);
     const decodedPath = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
-    if (decodedPath.startsWith("member-images/members/")) {
-      return decodedPath.slice("member-images/".length);
+    if (decodedPath.startsWith("member-images/")) {
+      const key = decodedPath.slice("member-images/".length);
+      return isAllowedKey(key) ? key : null;
     }
     const base = publicMemberImageBase(env);
     if (base) {
       const expected = new URL(base);
-      if (parsed.origin === expected.origin && decodedPath.startsWith("members/")) {
+      if (parsed.origin === expected.origin && isAllowedKey(decodedPath)) {
         return decodedPath;
       }
     }
@@ -1254,52 +1263,81 @@ function publicSiteBase(env) {
   const configured = (env.PUBLIC_SITE_URL || "https://anbinum.org").trim();
   return configured.replace(/\/+$/, "");
 }
-async function ensureMembershipCardTables(env) {
-  await env.DB.prepare(`
-    CREATE TABLE IF NOT EXISTS membership_sequences (
-      id TEXT PRIMARY KEY,
-      last_number INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    )
-  `).run();
-  await env.DB.prepare(`
-    INSERT OR IGNORE INTO membership_sequences (id, last_number) VALUES ('member_card', 0)
-  `).run();
-  await env.DB.prepare(`
-    CREATE TABLE IF NOT EXISTS membership_cards (
-      id TEXT PRIMARY KEY,
-      application_id TEXT NOT NULL UNIQUE,
-      seq_number INTEGER NOT NULL UNIQUE,
-      membership_number TEXT NOT NULL UNIQUE,
-      member_slug TEXT NOT NULL UNIQUE,
-      membership_category TEXT NOT NULL DEFAULT 'Annual Member',
-      member_since TEXT NOT NULL,
-      card_issue_date TEXT NOT NULL,
-      valid_until TEXT,
-      membership_status TEXT NOT NULL DEFAULT 'active',
-      card_status TEXT NOT NULL DEFAULT 'active',
-      verification_url TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    )
-  `).run();
+async function getTableColumns(env, tableName) {
+  const allowed = new Set(["trustees", "volunteers", "membership_applications", "id_card", "membership_sequences"]);
+  if (!allowed.has(tableName)) throw new Error(`Unsupported table inspection: ${tableName}`);
+  const result = await env.DB.prepare(`PRAGMA table_info(${tableName})`).all();
+  return new Set((result.results || []).map((col) => String(col.name)));
 }
-function formatCardResponse(card) {
+async function ensureUnifiedIdCardTables(env) {
+  const seqCols = await getTableColumns(env, "membership_sequences");
+  if (!seqCols.size) {
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS membership_sequences (
+        id TEXT PRIMARY KEY,
+        last_number INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )
+    `).run();
+  }
+  const cardCols = await getTableColumns(env, "id_card");
+  if (!cardCols.size) {
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS id_card (
+        id TEXT PRIMARY KEY,
+        person_id TEXT NOT NULL,
+        person_type TEXT NOT NULL,
+        membership_number TEXT NOT NULL UNIQUE,
+        member_slug TEXT NOT NULL UNIQUE,
+        person_name TEXT NOT NULL,
+        photo_url TEXT,
+        membership_category TEXT NOT NULL,
+        member_since TEXT NOT NULL,
+        card_issue_date TEXT NOT NULL,
+        valid_until TEXT,
+        membership_status TEXT NOT NULL DEFAULT 'active',
+        card_status TEXT NOT NULL DEFAULT 'active',
+        verification_url TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE(person_type, person_id)
+      )
+    `).run();
+  }
+}
+function normalizePersonType(value) {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase();
+  return Object.hasOwn(PERSON_TYPE_META, normalized) ? normalized : null;
+}
+function extractIsoDate(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+function formatIdCard(card, fallbackPhoto = "", extra = {}) {
   if (!card) return null;
+  const photo = String(card.photo_url || fallbackPhoto || "").trim();
+  const designation = String(extra?.designation ?? card.designation ?? "").trim();
   return {
-    id: card.id,
-    application_id: card.application_id,
+    id: String(card.id),
+    person_id: String(card.person_id),
+    person_type: String(card.person_type).toUpperCase(),
     membership_number: card.membership_number,
     member_slug: card.member_slug,
+    person_name: card.person_name || "",
+    photo_url: photo,
     membership_category: card.membership_category,
+    ...(designation ? { designation } : {}),
     member_since: card.member_since,
     card_issue_date: card.card_issue_date,
-    valid_until: card.valid_until,
+    valid_until: card.valid_until || null,
     membership_status: card.membership_status,
     card_status: card.card_status,
     verification_url: card.verification_url,
-    created_at: card.created_at,
-    updated_at: card.updated_at
+    created_at: card.created_at || "",
+    updated_at: card.updated_at || ""
   };
 }
 function isApplicationEligibleForApproval(application) {
@@ -1312,8 +1350,367 @@ function isApplicationEligibleForApproval(application) {
   if (occupation && !OCCUPATIONS.includes(occupation)) return false;
   return Boolean(name && email && mobile && Number.isInteger(age) && age >= 1 && age <= 120);
 }
+function parseTrusteePosition(id) {
+  const match = String(id || "").trim().match(/(\d+)$/);
+  return match ? Number(match[1]) : null;
+}
+function sortTrusteesById(a, b) {
+  const posA = a.position ?? parseTrusteePosition(a.id);
+  const posB = b.position ?? parseTrusteePosition(b.id);
+  if (posA !== null && posB !== null && posA !== posB) return posA - posB;
+  if (posA !== null && posB === null) return -1;
+  if (posA === null && posB !== null) return 1;
+  return String(a.id).localeCompare(String(b.id));
+}
+function normalizeTrusteeRecord(row) {
+  const id = String(row.id ?? row.trustee_id ?? "").trim();
+  const fullName = String(row.full_name ?? row.name ?? row.trustee_name ?? "").trim();
+  const designation = String(row.designation ?? row.role ?? row.position ?? row.category ?? "").trim();
+  const email = String(row.email ?? "").trim();
+  const mobile = String(row.mobile ?? row.phone ?? row.mobile_number ?? "").trim();
+  const city = String(row.city ?? "").trim();
+  const occupation = String(row.occupation ?? "").trim();
+  const address = String(row.address ?? "").trim();
+  const bloodGroup = String(row.blood_group ?? "").trim();
+  const dateOfBirth = String(row.date_of_birth ?? "").trim();
+  const photoUrl = String(row.photo_url ?? row.image_url ?? row.avatar_url ?? "").trim();
+  const rawStatus = row.status ?? row.approval_status ?? "Active";
+  const status = String(rawStatus || "Active").trim();
+  const appointedAt = row.appointed_at ?? null;
+  const createdAt = String(row.created_at ?? "").trim();
+  const updatedAt = String(row.updated_at ?? "").trim();
+  const memberSince = extractIsoDate(appointedAt ?? row.member_since ?? row.joined_at ?? createdAt) || "";
+  const validUntil = extractIsoDate(row.valid_until) || null;
+  return {
+    id,
+    position: parseTrusteePosition(id),
+    full_name: fullName,
+    designation,
+    email,
+    mobile,
+    city,
+    occupation,
+    address,
+    blood_group: bloodGroup,
+    date_of_birth: dateOfBirth,
+    photo_url: photoUrl,
+    status,
+    appointed_at: appointedAt,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    member_since: memberSince,
+    valid_until: validUntil
+  };
+}
+function validateTrusteeUpdate(body) {
+  const data = {};
+  const textLimits = {
+    full_name: 120,
+    designation: 120,
+    city: 100,
+    occupation: 100,
+    address: 500,
+    photo_url: 2048
+  };
+  for (const [field, limit] of Object.entries(textLimits)) {
+    if (!Object.hasOwn(body, field)) continue;
+    const raw = body[field] == null ? "" : body[field];
+    const result = cleanText(raw, field, limit, field === "full_name");
+    if (result.error) return result;
+    data[field] = result.value;
+  }
+  if (Object.hasOwn(body, "email")) {
+    const raw = body.email == null ? "" : String(body.email).trim();
+    if (!raw) {
+      data.email = "";
+    } else {
+      const result = cleanEmail(raw);
+      if (result.error) return result;
+      data.email = result.value;
+    }
+  }
+  if (Object.hasOwn(body, "mobile")) {
+    const raw = body.mobile == null ? "" : String(body.mobile).trim();
+    if (!raw) {
+      data.mobile = "";
+    } else {
+      const result = bloodPhone(raw);
+      if (result.error) return result;
+      data.mobile = result.value;
+    }
+  }
+  if (Object.hasOwn(body, "blood_group")) {
+    const raw = body.blood_group == null ? "" : String(body.blood_group).trim();
+    if (!raw) {
+      data.blood_group = "";
+    } else if (!BLOOD_GROUPS.has(raw)) {
+      return { error: "Select a valid blood group." };
+    } else {
+      data.blood_group = raw;
+    }
+  }
+  if (Object.hasOwn(body, "date_of_birth")) {
+    const raw = body.date_of_birth == null ? "" : String(body.date_of_birth).trim();
+    if (!raw) {
+      data.date_of_birth = "";
+    } else {
+      const date = bloodDate(raw, "Date of birth", false);
+      if (date.error) return date;
+      if (date.value > new Date().toISOString().slice(0, 10)) {
+        return { error: "Date of birth cannot be in the future." };
+      }
+      data.date_of_birth = date.value;
+    }
+  }
+  if (Object.hasOwn(body, "appointed_at")) {
+    const raw = body.appointed_at == null ? "" : String(body.appointed_at).trim();
+    if (!raw) {
+      data.appointed_at = null;
+    } else {
+      const iso = extractIsoDate(raw);
+      if (!iso) return { error: "Appointed date must be a valid date (YYYY-MM-DD)." };
+      data.appointed_at = iso;
+    }
+  }
+  if (Object.hasOwn(body, "status")) {
+    const raw = typeof body.status === "string" ? body.status.trim() : "";
+    const matched = TRUSTEE_STATUSES.find((status) => status.toLowerCase() === raw.toLowerCase());
+    if (!matched) {
+      return { error: `Status must be one of: ${TRUSTEE_STATUSES.join(", ")}.` };
+    }
+    data.status = matched;
+  }
+  return { data };
+}
+async function syncTrusteeIdCard(env, trustee) {
+  const existingCard = await env.DB.prepare(
+    "SELECT * FROM id_card WHERE person_type = 'TRUSTEE' AND person_id = ? LIMIT 1"
+  ).bind(trustee.id).first();
+  if (!existingCard) return null;
+  const eligible = isTrusteeEligible(trustee);
+  let nextCardStatus = existingCard.card_status;
+  let nextMembershipStatus = existingCard.membership_status;
+  if (!eligible) {
+    nextCardStatus = "revoked";
+    nextMembershipStatus = "suspended";
+  } else if (["inactive", "revoked"].includes(String(existingCard.card_status || "").toLowerCase())) {
+    nextCardStatus = "active";
+    nextMembershipStatus = "active";
+  }
+  await env.DB.prepare(`
+    UPDATE id_card
+    SET person_name = ?,
+        photo_url = ?,
+        member_since = COALESCE(NULLIF(?, ''), member_since),
+        membership_status = ?,
+        card_status = ?,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE id = ?
+  `).bind(
+    trustee.full_name,
+    trustee.photo_url || "",
+    trustee.member_since || "",
+    nextMembershipStatus,
+    nextCardStatus,
+    existingCard.id
+  ).run();
+  const updated = await env.DB.prepare("SELECT * FROM id_card WHERE id = ?").bind(existingCard.id).first();
+  return formatIdCard(updated, trustee.photo_url, { designation: trustee.designation });
+}
+function isTrusteeEligible(trustee) {
+  if (!trustee || !trustee.id || !trustee.full_name) return false;
+  const lower = String(trustee.status || "approved").trim().toLowerCase();
+  return !["pending", "pending approval", "rejected", "inactive", "suspended", "revoked"].includes(lower);
+}
+async function loadSourcePerson(env, personType, personId) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const oneYearLater = (() => {
+    const d = new Date();
+    return new Date(Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate())).toISOString().slice(0, 10);
+  })();
+  if (personType === "MEMBER") {
+    const row = await env.DB.prepare(
+      "SELECT * FROM membership_applications WHERE id = ?"
+    ).bind(personId).first();
+    if (!row) return { error: "Membership application not found.", status: 404 };
+    if (row.status !== "Approved") {
+      return { error: "Only approved membership applications can be issued an ID card.", status: 400 };
+    }
+    if (!isApplicationEligibleForApproval(row)) {
+      return { error: "Membership application is incomplete and not eligible for ID card issuance.", status: 400 };
+    }
+    return {
+      person: {
+        personId: String(row.id),
+        personType: "MEMBER",
+        personName: String(row.name).trim(),
+        photoUrl: String(row.photo_url || "").trim(),
+        membershipCategory: "Member",
+        memberSince: extractIsoDate(row.joined_at) || todayIso,
+        validUntil: oneYearLater
+      }
+    };
+  }
+  if (personType === "VOLUNTEER") {
+    const row = await env.DB.prepare(
+      "SELECT * FROM volunteers WHERE id = ?"
+    ).bind(personId).first();
+    if (!row) return { error: "Volunteer record not found.", status: 404 };
+    if (row.status !== "Approved") {
+      return { error: "Only approved volunteers can be issued an ID card.", status: 400 };
+    }
+    const fullName = String(row.full_name ?? row.name ?? "").trim();
+    if (!fullName) {
+      return { error: "Volunteer record is missing a name and cannot be issued an ID card.", status: 400 };
+    }
+    return {
+      person: {
+        personId: String(row.id),
+        personType: "VOLUNTEER",
+        personName: fullName,
+        photoUrl: String(row.photo_url || "").trim(),
+        membershipCategory: "Volunteer",
+        memberSince: extractIsoDate(row.registered_at ?? row.created_at) || todayIso,
+        validUntil: oneYearLater
+      }
+    };
+  }
+  if (personType === "TRUSTEE") {
+    const trusteeCols = await getTableColumns(env, "trustees");
+    if (!trusteeCols.size) {
+      return { error: "Trustees table is not available in D1.", status: 500 };
+    }
+    const idCol = trusteeCols.has("id") ? "id" : trusteeCols.has("trustee_id") ? "trustee_id" : null;
+    if (!idCol) return { error: "Trustees table does not contain an ID column.", status: 500 };
+    const row = await env.DB.prepare(
+      `SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`
+    ).bind(personId).first();
+    if (!row) return { error: "Trustee record not found.", status: 404 };
+    const normalized = normalizeTrusteeRecord(row);
+    if (!isTrusteeEligible(normalized)) {
+      return { error: "Trustee record is not active or eligible for ID card issuance.", status: 400 };
+    }
+    return {
+      person: {
+        personId: normalized.id,
+        personType: "TRUSTEE",
+        personName: normalized.full_name,
+        photoUrl: normalized.photo_url,
+        membershipCategory: "Trustee",
+        designation: normalized.designation,
+        memberSince: normalized.member_since || todayIso,
+        validUntil: normalized.valid_until
+      }
+    };
+  }
+  return { error: "Invalid person type. Must be TRUSTEE, MEMBER, or VOLUNTEER.", status: 400 };
+}
+async function issueIdCard(request, env, rawPersonType, rawPersonId) {
+  const personType = normalizePersonType(rawPersonType);
+  if (!personType) {
+    return errorJson(request, env, "Invalid person type. Must be TRUSTEE, MEMBER, or VOLUNTEER.", 400);
+  }
+  const personId = typeof rawPersonId === "string" || typeof rawPersonId === "number" ? String(rawPersonId).trim() : "";
+  if (!personId || personId.length > 128) {
+    return errorJson(request, env, "A valid person ID is required.", 400);
+  }
+  await ensureUnifiedIdCardTables(env);
+  const existingCard = await env.DB.prepare(
+    "SELECT * FROM id_card WHERE person_type = ? AND person_id = ? LIMIT 1"
+  ).bind(personType, personId).first();
+  if (existingCard) {
+    return json(request, env, {
+      success: false,
+      message: `An ID card (${existingCard.membership_number}) has already been issued for this person.`,
+      card: formatIdCard(existingCard)
+    }, 409);
+  }
+  const sourceResult = await loadSourcePerson(env, personType, personId);
+  if (sourceResult.error) {
+    return errorJson(request, env, sourceResult.error, sourceResult.status);
+  }
+  const person = sourceResult.person;
+  const now = new Date();
+  const fullYear = String(now.getUTCFullYear());
+  const yy = fullYear.slice(-2);
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const typeCode = PERSON_TYPE_META[personType].code;
+  const seqKey = `${fullYear}${mm}_${typeCode}`;
+  const idPrefix = `ACT-${yy}${mm}-${typeCode}`;
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO membership_sequences (id, last_number) VALUES (?, 0)"
+  ).bind(seqKey).run();
+  const seqRow = await env.DB.prepare(`
+    UPDATE membership_sequences
+    SET last_number = MAX(
+          last_number,
+          COALESCE((
+            SELECT MAX(CAST(substr(membership_number, 11) AS INTEGER))
+            FROM id_card
+            WHERE membership_number LIKE ?
+          ), 0)
+        ) + 1,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE id = ?
+    RETURNING last_number
+  `).bind(`${idPrefix}%`, seqKey).first();
+  const seq = Number(seqRow?.last_number);
+  if (!Number.isInteger(seq) || seq < 1) {
+    return errorJson(request, env, "Unable to allocate a unique monthly ID number.", 500);
+  }
+  const membershipNumber = `${idPrefix}${String(seq).padStart(3, "0")}`;
+  const memberSlug = membershipNumber;
+  const cardIssueDate = now.toISOString().slice(0, 10);
+  const verificationUrl = `${publicSiteBase(env)}/m/${encodeURIComponent(memberSlug)}`;
+  const cardId = crypto.randomUUID();
+  const idCardCols = await getTableColumns(env, "id_card");
+  const record = {
+    id: cardId,
+    person_id: person.personId,
+    person_type: personType,
+    membership_number: membershipNumber,
+    member_slug: memberSlug,
+    person_name: person.personName,
+    photo_url: person.photoUrl || "",
+    membership_category: person.membershipCategory,
+    member_since: person.memberSince,
+    card_issue_date: cardIssueDate,
+    valid_until: person.validUntil,
+    membership_status: "active",
+    card_status: "active",
+    verification_url: verificationUrl
+  };
+  const insertCols = Object.keys(record).filter((col) => idCardCols.has(col));
+  const placeholders = insertCols.map(() => "?").join(", ");
+  try {
+    await env.DB.prepare(
+      `INSERT INTO id_card (${insertCols.join(", ")}) VALUES (${placeholders})`
+    ).bind(...insertCols.map((col) => record[col])).run();
+  } catch (error) {
+    const existingAfterRace = await env.DB.prepare(
+      "SELECT * FROM id_card WHERE person_type = ? AND person_id = ? LIMIT 1"
+    ).bind(personType, personId).first();
+    if (existingAfterRace) {
+      return json(request, env, {
+        success: false,
+        message: `An ID card (${existingAfterRace.membership_number}) has already been issued for this person.`,
+        card: formatIdCard(existingAfterRace)
+      }, 409);
+    }
+    throw error;
+  }
+  const insertedCard = await env.DB.prepare(
+    "SELECT * FROM id_card WHERE id = ?"
+  ).bind(cardId).first();
+  const formatted = formatIdCard(insertedCard || record, person.photoUrl, { designation: person.designation || "" });
+  return json(request, env, {
+    success: true,
+    message: `ID card ${formatted.membership_number} issued successfully.`,
+    card: formatted
+  }, 201);
+}
 async function approveMembershipApplication(request, env, applicationId, options = {}) {
-  await ensureMembershipCardTables(env);
+  await ensureUnifiedIdCardTables(env);
   const existing = await env.DB.prepare(
     "SELECT * FROM membership_applications WHERE id = ?"
   ).bind(applicationId).first();
@@ -1323,83 +1720,52 @@ async function approveMembershipApplication(request, env, applicationId, options
   }
   const publicDisplay = options.publicDisplay !== void 0 ? (options.publicDisplay ? 1 : 0) : 1;
   const extraFields = options.extraFields || {};
-  const existingCard = await env.DB.prepare(
-    "SELECT * FROM membership_cards WHERE application_id = ?"
-  ).bind(applicationId).first();
   const updateFields = { ...extraFields, status: "Approved", public_display: publicDisplay };
   const updateKeys = MEMBERSHIP_FIELDS.filter((field) => Object.hasOwn(updateFields, field));
   const assignments = updateKeys.map((field) => `${field} = ?`).join(", ");
   await env.DB.prepare(
     `UPDATE membership_applications SET ${assignments}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`
   ).bind(...updateKeys.map((field) => updateFields[field]), applicationId).run();
-  if (existingCard) {
-    if (existingCard.membership_status !== "active" || existingCard.card_status !== "active") {
-      await env.DB.prepare(
-        "UPDATE membership_cards SET membership_status = 'active', card_status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
-      ).bind(existingCard.id).run();
-    }
-    const updatedApp = await env.DB.prepare("SELECT * FROM membership_applications WHERE id = ?").bind(applicationId).first();
-    const updatedCard = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
-    return json(request, env, {
-      success: true,
-      already_issued: true,
-      message: `Application approved. Membership card ${updatedCard.membership_number} is linked.`,
-      application: { ...updatedApp, card: formatCardResponse(updatedCard) },
-      card: formatCardResponse(updatedCard)
-    });
-  }
-  const seqRow = await env.DB.prepare(`
-    UPDATE membership_sequences
-    SET last_number = MAX(last_number, COALESCE((SELECT MAX(seq_number) FROM membership_cards), 0)) + 1,
-        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    WHERE id = 'member_card'
-    RETURNING last_number
-  `).first();
-  const seq = Number(seqRow?.last_number);
-  if (!Number.isInteger(seq) || seq < 1) {
-    return errorJson(request, env, "Unable to allocate a unique membership number.", 500);
-  }
-  const now = new Date();
-  const year = now.getUTCFullYear();
-  const membershipNumber = `ACT-${year}-${String(seq).padStart(4, "0")}`;
-  const memberSlug = membershipNumber;
-  const memberSince = typeof existing.joined_at === "string" && /^\d{4}-\d{2}-\d{2}/.test(existing.joined_at)
-    ? existing.joined_at.slice(0, 10)
-    : now.toISOString().slice(0, 10);
-  const cardIssueDate = now.toISOString().slice(0, 10);
-  const validUntil = new Date(Date.UTC(now.getUTCFullYear() + 1, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
-  const verificationUrl = `${publicSiteBase(env)}/m/${encodeURIComponent(memberSlug)}`;
-  const cardId = crypto.randomUUID();
-  let alreadyIssued = false;
-  try {
-    await env.DB.prepare(`
-      INSERT INTO membership_cards (
-        id, application_id, seq_number, membership_number, member_slug,
-        membership_category, member_since, card_issue_date, valid_until,
-        membership_status, card_status, verification_url
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'active', ?)
-    `).bind(
-      cardId, applicationId, seq, membershipNumber, memberSlug,
-      "Annual Member", memberSince, cardIssueDate, validUntil, verificationUrl
-    ).run();
-  } catch (error) {
-    const racedCard = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
-    if (racedCard) {
-      alreadyIssued = true;
-    } else {
-      throw error;
-    }
+  const existingCard = await env.DB.prepare(
+    "SELECT * FROM id_card WHERE person_type = 'MEMBER' AND person_id = ? LIMIT 1"
+  ).bind(applicationId).first();
+  if (existingCard && (existingCard.membership_status !== "active" || existingCard.card_status !== "active")) {
+    await env.DB.prepare(
+      "UPDATE id_card SET membership_status = 'active', card_status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(existingCard.id).run();
   }
   const updatedApp = await env.DB.prepare("SELECT * FROM membership_applications WHERE id = ?").bind(applicationId).first();
-  const card = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
+  const linkedCard = await env.DB.prepare(
+    "SELECT * FROM id_card WHERE person_type = 'MEMBER' AND person_id = ? LIMIT 1"
+  ).bind(applicationId).first();
   return json(request, env, {
     success: true,
-    already_issued: alreadyIssued,
-    message: `Membership application approved. Card ${card.membership_number} issued.`,
-    application: { ...updatedApp, card: formatCardResponse(card) },
-    card: formatCardResponse(card)
+    message: "Membership application approved.",
+    application: { ...updatedApp, card: formatIdCard(linkedCard, updatedApp?.photo_url) },
+    card: formatIdCard(linkedCard, updatedApp?.photo_url)
   });
+}
+async function extractValidatedImageFromForm(form) {
+  const file = form.get("file") || form.get("image") || form.get("photo");
+  if (!file || typeof file.arrayBuffer !== "function") {
+    return { error: "Attach an image using the file, image, or photo form field.", status: 400 };
+  }
+  if (!file.size || file.size > MAX_IMAGE_SIZE) {
+    return { error: "Image must be smaller than or equal to 5 MB.", status: 400 };
+  }
+  const declaredType = file.type === "image/jpg" ? "image/jpeg" : file.type;
+  if (!IMAGE_TYPES.has(declaredType)) {
+    return { error: "Only JPEG, PNG and WebP images are supported.", status: 400 };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_IMAGE_SIZE) {
+    return { error: "Image must be smaller than or equal to 5 MB.", status: 400 };
+  }
+  const actualType = detectedImageType(bytes);
+  if (!actualType || actualType !== declaredType) {
+    return { error: "The uploaded file content does not match its image type.", status: 400 };
+  }
+  return { actualType, bytes };
 }
 async function handleMemberPhotoUpload(request, env, applicationId) {
   if (!env.MEMBER_IMAGES) return errorJson(request, env, "R2 binding MEMBER_IMAGES is missing.", 500);
@@ -1436,25 +1802,9 @@ async function handleMemberPhotoUpload(request, env, applicationId) {
   if (!admin && typeof existing.photo_url === "string" && existing.photo_url.trim()) {
     return errorJson(request, env, "A profile photo has already been uploaded for this application.", 409);
   }
-  const file = form.get("file") || form.get("image") || form.get("photo");
-  if (!file || typeof file.arrayBuffer !== "function") {
-    return errorJson(request, env, "Attach an image using the file, image, or photo form field.", 400);
-  }
-  if (!file.size || file.size > MAX_IMAGE_SIZE) {
-    return errorJson(request, env, "Image must be smaller than or equal to 5 MB.", 400);
-  }
-  const declaredType = file.type === "image/jpg" ? "image/jpeg" : file.type;
-  if (!IMAGE_TYPES.has(declaredType)) {
-    return errorJson(request, env, "Only JPEG, PNG and WebP images are supported.", 400);
-  }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!bytes.length || bytes.length > MAX_IMAGE_SIZE) {
-    return errorJson(request, env, "Image must be smaller than or equal to 5 MB.", 400);
-  }
-  const actualType = detectedImageType(bytes);
-  if (!actualType || actualType !== declaredType) {
-    return errorJson(request, env, "The uploaded file content does not match its image type.", 400);
-  }
+  const image = await extractValidatedImageFromForm(form);
+  if (image.error) return errorJson(request, env, image.error, image.status);
+  const { actualType, bytes } = image;
   const key = `members/${applicationId}/${crypto.randomUUID()}.${extensionForType(actualType)}`;
   const photoUrl = memberImageUrl(request, env, key);
   try {
@@ -1500,6 +1850,76 @@ async function handleMemberPhotoUpload(request, env, applicationId) {
     photo_url: photoUrl,
     url: photoUrl
   }, 201);
+}
+async function handleTrusteePhotoUpload(request, env, trusteeId) {
+  if (!env.MEMBER_IMAGES) return errorJson(request, env, "R2 binding MEMBER_IMAGES is missing.", 500);
+  if (!trusteeId || trusteeId.length > 128 || trusteeId.includes("/") || trusteeId.includes("..")) {
+    return errorJson(request, env, "Invalid trustee ID.", 400);
+  }
+  const admin = await requireAdmin(request, env);
+  if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+  const trusteeCols = await getTableColumns(env, "trustees");
+  const idCol = trusteeCols.has("id") ? "id" : trusteeCols.has("trustee_id") ? "trustee_id" : null;
+  if (!idCol || !trusteeCols.has("photo_url")) {
+    return errorJson(request, env, "Trustees table does not support photo_url updates.", 500);
+  }
+  const existing = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(trusteeId).first();
+  if (!existing) return errorJson(request, env, "Trustee record not found.", 404);
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return errorJson(request, env, "Send the image as multipart/form-data.", 400);
+  }
+  const image = await extractValidatedImageFromForm(form);
+  if (image.error) return errorJson(request, env, image.error, image.status);
+  const { actualType, bytes } = image;
+  const key = `trustees/${trusteeId}/${crypto.randomUUID()}.${extensionForType(actualType)}`;
+  const photoUrl = memberImageUrl(request, env, key);
+  try {
+    await env.MEMBER_IMAGES.put(key, bytes, {
+      httpMetadata: {
+        contentType: actualType,
+        cacheControl: "public, max-age=31536000, immutable"
+      },
+      customMetadata: { trusteeId }
+    });
+  } catch (error) {
+    console.error("R2 trustee photo upload error:", error?.name, error?.message);
+    return errorJson(request, env, "Unable to upload the trustee photo.", 500);
+  }
+  try {
+    const sets = ["photo_url = ?"];
+    if (trusteeCols.has("updated_at")) sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
+    await env.DB.prepare(`UPDATE trustees SET ${sets.join(", ")} WHERE ${idCol} = ?`).bind(photoUrl, trusteeId).run();
+    const updatedRow = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(trusteeId).first();
+    const normalized = normalizeTrusteeRecord(updatedRow);
+    const card = await syncTrusteeIdCard(env, normalized);
+    const previousPhoto = String(existing.photo_url || "").trim();
+    if (previousPhoto && previousPhoto !== photoUrl) {
+      try {
+        await removeMemberR2Object(env, previousPhoto);
+      } catch (cleanupError) {
+        console.error("Previous trustee photo cleanup error:", cleanupError?.name, cleanupError?.message);
+      }
+    }
+    return json(request, env, {
+      success: true,
+      message: "Trustee photo uploaded successfully.",
+      key,
+      photo_url: photoUrl,
+      url: photoUrl,
+      trustee: { ...normalized, eligible: isTrusteeEligible(normalized), card }
+    }, 201);
+  } catch (error) {
+    try {
+      await env.MEMBER_IMAGES.delete(key);
+    } catch (cleanupError) {
+      console.error("R2 trustee photo rollback error:", cleanupError?.name, cleanupError?.message);
+    }
+    console.error("Trustee photo database update error:", error?.name, error?.message);
+    return errorJson(request, env, "Unable to save the trustee photo reference.", 500);
+  }
 }
 function detectedImageType(bytes) {
   if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
@@ -2062,8 +2482,20 @@ async function fetchHandler(request, env, context) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     try {
-      const volunteers = await listVolunteers(env);
-      return json(request, env, { success: true, total: volunteers.length, volunteers });
+      await ensureUnifiedIdCardTables(env);
+      const [volunteers, cardsResult] = await Promise.all([
+        listVolunteers(env),
+        env.DB.prepare("SELECT * FROM id_card WHERE person_type = 'VOLUNTEER'").all()
+      ]);
+      const cardsByPerson = /* @__PURE__ */ new Map();
+      for (const card of cardsResult.results || []) {
+        cardsByPerson.set(String(card.person_id), formatIdCard(card));
+      }
+      const enriched = volunteers.map((volunteer) => ({
+        ...volunteer,
+        card: cardsByPerson.get(String(volunteer.id)) || null
+      }));
+      return json(request, env, { success: true, total: enriched.length, volunteers: enriched });
     } catch (error) {
       console.error("Volunteer list error:", error?.name, error?.message);
       return errorJson(request, env, "Unable to fetch volunteers.", 500);
@@ -2078,15 +2510,32 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to fetch the volunteer count.", 500);
     }
   }
+  const volunteerCardMatch = path.match(/^\/volunteers\/([^/]+)\/id-card$/);
+  if (volunteerCardMatch) {
+    if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const volunteerId = decodeURIComponent(volunteerCardMatch[1]);
+    try {
+      return await issueIdCard(request, env, "VOLUNTEER", volunteerId);
+    } catch (error) {
+      console.error("Volunteer ID card issuance error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to issue volunteer ID card.", 500);
+    }
+  }
   const volunteerMatch = path.match(/^\/volunteers\/([^/]+)$/);
   if (volunteerMatch) {
     const volunteerId = decodeURIComponent(volunteerMatch[1]);
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     if (method === "GET") {
+      await ensureUnifiedIdCardTables(env);
       const volunteer = await env.DB.prepare("SELECT * FROM volunteers WHERE id = ?").bind(volunteerId).first();
       if (!volunteer) return errorJson(request, env, "Volunteer not found.", 404);
-      return json(request, env, { success: true, volunteer: await volunteerWithAvailability(env, volunteer) });
+      const card = await env.DB.prepare(
+        "SELECT * FROM id_card WHERE person_type = 'VOLUNTEER' AND person_id = ? LIMIT 1"
+      ).bind(volunteerId).first();
+      return json(request, env, { success: true, volunteer: { ...(await volunteerWithAvailability(env, volunteer)), card: formatIdCard(card) } });
     }
     if (method === "PATCH") {
       const parsed = await readJson(request);
@@ -2099,6 +2548,7 @@ async function fetchHandler(request, env, context) {
       if (fields.length === 0 && data.availability === void 0) {
         return errorJson(request, env, "No valid fields provided for update.", 400);
       }
+      await ensureUnifiedIdCardTables(env);
       const existing = await env.DB.prepare("SELECT id FROM volunteers WHERE id = ?").bind(volunteerId).first();
       if (!existing) return errorJson(request, env, "Volunteer not found.", 404);
       try {
@@ -2114,11 +2564,25 @@ async function fetchHandler(request, env, context) {
           }
         }
         if (statements.length) await env.DB.batch(statements);
+        if (data.status === "Rejected" || data.status === "Pending") {
+          const nextCardStatus = data.status === "Rejected" ? "revoked" : "inactive";
+          const nextMembershipStatus = data.status === "Rejected" ? "suspended" : "pending";
+          await env.DB.prepare(
+            "UPDATE id_card SET membership_status = ?, card_status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE person_type = 'VOLUNTEER' AND person_id = ?"
+          ).bind(nextMembershipStatus, nextCardStatus, volunteerId).run();
+        } else if (data.status === "Approved") {
+          await env.DB.prepare(
+            "UPDATE id_card SET membership_status = 'active', card_status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE person_type = 'VOLUNTEER' AND person_id = ? AND card_status IN ('inactive', 'revoked')"
+          ).bind(volunteerId).run();
+        }
         const updated = await env.DB.prepare("SELECT * FROM volunteers WHERE id = ?").bind(volunteerId).first();
+        const card = await env.DB.prepare(
+          "SELECT * FROM id_card WHERE person_type = 'VOLUNTEER' AND person_id = ? LIMIT 1"
+        ).bind(volunteerId).first();
         return json(request, env, {
           success: true,
           message: "Volunteer updated successfully.",
-          volunteer: await volunteerWithAvailability(env, updated)
+          volunteer: { ...(await volunteerWithAvailability(env, updated)), card: formatIdCard(card) }
         });
       } catch (error) {
         console.error("Volunteer update error:", error?.name, error?.message);
@@ -2126,13 +2590,281 @@ async function fetchHandler(request, env, context) {
       }
     }
     if (method === "DELETE") {
+      await ensureUnifiedIdCardTables(env);
       const existing = await env.DB.prepare("SELECT id FROM volunteers WHERE id = ?").bind(volunteerId).first();
       if (!existing) return errorJson(request, env, "Volunteer not found.", 404);
       await env.DB.batch([
+        env.DB.prepare("DELETE FROM id_card WHERE person_type = 'VOLUNTEER' AND person_id = ?").bind(volunteerId),
         env.DB.prepare("DELETE FROM volunteer_availability WHERE volunteer_id = ?").bind(volunteerId),
         env.DB.prepare("DELETE FROM volunteers WHERE id = ?").bind(volunteerId)
       ]);
       return json(request, env, { success: true, message: "Volunteer deleted successfully." });
+    }
+    return errorJson(request, env, "Method not allowed.", 405);
+  }
+  if (path === "/trustees" && method === "GET") {
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    try {
+      await ensureUnifiedIdCardTables(env);
+      const trusteeCols = await getTableColumns(env, "trustees");
+      if (!trusteeCols.size) {
+        return json(request, env, { success: true, total: 0, trustees: [] });
+      }
+      const idCol = trusteeCols.has("id") ? "id" : trusteeCols.has("trustee_id") ? "trustee_id" : "rowid";
+      const [trusteesResult, cardsResult] = await Promise.all([
+        env.DB.prepare(`SELECT * FROM trustees ORDER BY ${idCol} ASC`).all(),
+        env.DB.prepare("SELECT * FROM id_card WHERE person_type = 'TRUSTEE'").all()
+      ]);
+      const cardsByTrustee = /* @__PURE__ */ new Map();
+      for (const card of cardsResult.results || []) {
+        cardsByTrustee.set(String(card.person_id), card);
+      }
+      const trustees = (trusteesResult.results || [])
+        .map((row) => normalizeTrusteeRecord(row))
+        .sort(sortTrusteesById)
+        .map((normalized) => ({
+          ...normalized,
+          eligible: isTrusteeEligible(normalized),
+          card: formatIdCard(cardsByTrustee.get(normalized.id) || null, normalized.photo_url, {
+            designation: normalized.designation
+          })
+        }));
+      return json(request, env, { success: true, total: trustees.length, trustees });
+    } catch (error) {
+      console.error("Trustee list error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to fetch trustees.", 500);
+    }
+  }
+  const trusteePhotoMatch = path.match(/^\/trustees\/([^/]+)\/photo$/);
+  if (trusteePhotoMatch) {
+    if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
+    const trusteeId = decodeURIComponent(trusteePhotoMatch[1]);
+    try {
+      return await handleTrusteePhotoUpload(request, env, trusteeId);
+    } catch (error) {
+      console.error("Trustee photo upload error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to upload trustee photo.", 500);
+    }
+  }
+  const trusteeCardMatch = path.match(/^\/trustees\/([^/]+)\/id-card$/);
+  if (trusteeCardMatch) {
+    if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const trusteeId = decodeURIComponent(trusteeCardMatch[1]);
+    try {
+      return await issueIdCard(request, env, "TRUSTEE", trusteeId);
+    } catch (error) {
+      console.error("Trustee ID card issuance error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to issue trustee ID card.", 500);
+    }
+  }
+  const trusteeMatch = path.match(/^\/trustees\/([^/]+)$/);
+  if (trusteeMatch) {
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const trusteeId = decodeURIComponent(trusteeMatch[1]);
+    await ensureUnifiedIdCardTables(env);
+    const trusteeCols = await getTableColumns(env, "trustees");
+    const idCol = trusteeCols.has("id") ? "id" : trusteeCols.has("trustee_id") ? "trustee_id" : null;
+    if (!idCol) return errorJson(request, env, "Trustees table is not available in D1.", 500);
+    if (method === "GET") {
+      const row = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(trusteeId).first();
+      if (!row) return errorJson(request, env, "Trustee record not found.", 404);
+      const normalized = normalizeTrusteeRecord(row);
+      const card = await env.DB.prepare(
+        "SELECT * FROM id_card WHERE person_type = 'TRUSTEE' AND person_id = ? LIMIT 1"
+      ).bind(normalized.id).first();
+      return json(request, env, {
+        success: true,
+        trustee: {
+          ...normalized,
+          eligible: isTrusteeEligible(normalized),
+          card: formatIdCard(card, normalized.photo_url, { designation: normalized.designation })
+        }
+      });
+    }
+    if (method === "PATCH") {
+      const parsed = await readJson(request);
+      if (parsed.error) return errorJson(request, env, parsed.error, 400);
+      const validation = validateTrusteeUpdate(parsed.data);
+      if (validation.error) return errorJson(request, env, validation.error, 400);
+      const data = validation.data;
+      const editableFields = Object.keys(data).filter((field) => trusteeCols.has(field));
+      if (!editableFields.length) {
+        return errorJson(request, env, "No valid editable fields provided for update.", 400);
+      }
+      const existing = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(trusteeId).first();
+      if (!existing) return errorJson(request, env, "Trustee record not found.", 404);
+      try {
+        const sets = editableFields.map((field) => `${field} = ?`);
+        if (trusteeCols.has("updated_at")) {
+          sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
+        }
+        await env.DB.prepare(
+          `UPDATE trustees SET ${sets.join(", ")} WHERE ${idCol} = ?`
+        ).bind(...editableFields.map((field) => data[field]), trusteeId).run();
+        const updatedRow = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(trusteeId).first();
+        const normalized = normalizeTrusteeRecord(updatedRow);
+        const card = await syncTrusteeIdCard(env, normalized);
+        if (Object.hasOwn(data, "photo_url") && existing.photo_url && existing.photo_url !== normalized.photo_url) {
+          try {
+            await removeMemberR2Object(env, existing.photo_url);
+          } catch (cleanupError) {
+            console.error("Previous trustee photo cleanup error:", cleanupError?.name, cleanupError?.message);
+          }
+        }
+        return json(request, env, {
+          success: true,
+          message: `Trustee details updated for ${normalized.full_name}.`,
+          trustee: { ...normalized, eligible: isTrusteeEligible(normalized), card }
+        });
+      } catch (error) {
+        console.error("Trustee update error:", error?.name, error?.message);
+        return errorJson(request, env, "Unable to update trustee details.", 500);
+      }
+    }
+    return errorJson(request, env, "Method not allowed.", 405);
+  }
+  if (path === "/id-cards/issue" && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const parsed = await readJson(request);
+    if (parsed.error) return errorJson(request, env, parsed.error, 400);
+    try {
+      return await issueIdCard(request, env, parsed.data.person_type, parsed.data.person_id);
+    } catch (error) {
+      console.error("ID card issuance error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to issue ID card.", 500);
+    }
+  }
+  if (path === "/id-cards" && method === "GET") {
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    try {
+      await ensureUnifiedIdCardTables(env);
+      const rawType = (url.searchParams.get("person_type") || "").trim();
+      const filterType = rawType ? normalizePersonType(rawType) : null;
+      if (rawType && !filterType) {
+        return errorJson(request, env, "Invalid person_type filter. Use TRUSTEE, MEMBER, or VOLUNTEER.", 400);
+      }
+      const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase();
+      if (statusFilter && !["active", "revoked", "all"].includes(statusFilter)) {
+        return errorJson(request, env, "Invalid status filter.", 400);
+      }
+      const search = (url.searchParams.get("search") || "").trim().slice(0, 100).toLowerCase();
+      const conditions = [];
+      const params = [];
+      if (filterType) {
+        conditions.push("upper(person_type) = ?");
+        params.push(filterType);
+      }
+      if (statusFilter === "active") {
+        conditions.push("lower(card_status) = 'active'");
+      } else if (statusFilter === "revoked") {
+        conditions.push("lower(card_status) <> 'active'");
+      }
+      if (search) {
+        const term = `%${search}%`;
+        conditions.push("(lower(person_name) LIKE ? OR lower(membership_number) LIKE ? OR lower(member_slug) LIKE ?)");
+        params.push(term, term, term);
+      }
+      const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+      const [trusteeCols, volunteerCols] = await Promise.all([
+        getTableColumns(env, "trustees"),
+        getTableColumns(env, "volunteers")
+      ]);
+      const [cardsResult, memberPhotosResult, trusteesResult, volunteerPhotosResult] = await Promise.all([
+        env.DB.prepare(`SELECT * FROM id_card ${where} ORDER BY created_at DESC, id DESC`).bind(...params).all(),
+        env.DB.prepare("SELECT id, photo_url FROM membership_applications WHERE photo_url IS NOT NULL AND trim(photo_url) <> ''").all(),
+        trusteeCols.size ? env.DB.prepare("SELECT * FROM trustees").all() : Promise.resolve({ results: [] }),
+        volunteerCols.has("photo_url") ? env.DB.prepare("SELECT id, photo_url FROM volunteers WHERE photo_url IS NOT NULL AND trim(photo_url) <> ''").all() : Promise.resolve({ results: [] })
+      ]);
+      const memberPhotos = /* @__PURE__ */ new Map();
+      for (const row of memberPhotosResult.results || []) {
+        memberPhotos.set(String(row.id), String(row.photo_url));
+      }
+      const trusteeInfo = /* @__PURE__ */ new Map();
+      for (const row of trusteesResult.results || []) {
+        const normalized = normalizeTrusteeRecord(row);
+        trusteeInfo.set(normalized.id, normalized);
+      }
+      const volunteerPhotos = /* @__PURE__ */ new Map();
+      for (const row of volunteerPhotosResult.results || []) {
+        volunteerPhotos.set(String(row.id), String(row.photo_url));
+      }
+      const cards = (cardsResult.results || []).map((row) => {
+        const type = String(row.person_type).toUpperCase();
+        const pid = String(row.person_id);
+        if (type === "MEMBER") return formatIdCard(row, memberPhotos.get(pid) || "");
+        if (type === "VOLUNTEER") return formatIdCard(row, volunteerPhotos.get(pid) || "");
+        if (type === "TRUSTEE") {
+          const info = trusteeInfo.get(pid);
+          return formatIdCard(row, info?.photo_url || "", { designation: info?.designation || "" });
+        }
+        return formatIdCard(row);
+      });
+      return json(request, env, { success: true, total: cards.length, cards });
+    } catch (error) {
+      console.error("ID card list error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to fetch ID cards.", 500);
+    }
+  }
+  const idCardStatusMatch = path.match(/^\/id-cards\/([^/]+)\/status$/);
+  const idCardMatch = path.match(/^\/id-cards\/([^/]+)$/);
+  if (idCardStatusMatch || idCardMatch) {
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const cardIdentifier = decodeURIComponent((idCardStatusMatch || idCardMatch)[1]);
+    await ensureUnifiedIdCardTables(env);
+    const loadCardMeta = async (row) => {
+      if (!row || String(row.person_type).toUpperCase() !== "TRUSTEE") return formatIdCard(row);
+      const trusteeCols = await getTableColumns(env, "trustees");
+      const idCol = trusteeCols.has("id") ? "id" : trusteeCols.has("trustee_id") ? "trustee_id" : null;
+      if (!idCol) return formatIdCard(row);
+      const trusteeRow = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(row.person_id).first();
+      if (!trusteeRow) return formatIdCard(row);
+      const normalized = normalizeTrusteeRecord(trusteeRow);
+      return formatIdCard(row, normalized.photo_url, { designation: normalized.designation });
+    };
+    if (method === "GET" && idCardMatch) {
+      const card = await env.DB.prepare(
+        "SELECT * FROM id_card WHERE id = ? OR lower(membership_number) = lower(?) LIMIT 1"
+      ).bind(cardIdentifier, cardIdentifier).first();
+      if (!card) return errorJson(request, env, "ID card not found.", 404);
+      return json(request, env, { success: true, card: await loadCardMeta(card) });
+    }
+    if (method === "PATCH") {
+      const parsed = await readJson(request);
+      if (parsed.error) return errorJson(request, env, parsed.error, 400);
+      const body = parsed.data || {};
+      const nextCardStatus = typeof body.card_status === "string" ? body.card_status.trim().toLowerCase() : "";
+      const nextMembershipStatus = typeof body.membership_status === "string" ? body.membership_status.trim().toLowerCase() : "";
+      if (!nextCardStatus && !nextMembershipStatus) {
+        return errorJson(request, env, "Provide card_status or membership_status.", 400);
+      }
+      if (nextCardStatus && !CARD_STATUSES.has(nextCardStatus)) {
+        return errorJson(request, env, "Invalid card_status value.", 400);
+      }
+      if (nextMembershipStatus && !CARD_STATUSES.has(nextMembershipStatus)) {
+        return errorJson(request, env, "Invalid membership_status value.", 400);
+      }
+      const existing = await env.DB.prepare(
+        "SELECT * FROM id_card WHERE id = ? OR lower(membership_number) = lower(?) LIMIT 1"
+      ).bind(cardIdentifier, cardIdentifier).first();
+      if (!existing) return errorJson(request, env, "ID card not found.", 404);
+      const finalCardStatus = nextCardStatus || existing.card_status;
+      const finalMembershipStatus = nextMembershipStatus || (finalCardStatus === "revoked" ? "suspended" : finalCardStatus === "active" ? "active" : existing.membership_status);
+      await env.DB.prepare(
+        "UPDATE id_card SET card_status = ?, membership_status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+      ).bind(finalCardStatus, finalMembershipStatus, existing.id).run();
+      const updated = await env.DB.prepare("SELECT * FROM id_card WHERE id = ?").bind(existing.id).first();
+      return json(request, env, {
+        success: true,
+        message: finalCardStatus === "revoked" ? `ID card ${updated.membership_number} revoked.` : `ID card ${updated.membership_number} updated.`,
+        card: await loadCardMeta(updated)
+      });
     }
     return errorJson(request, env, "Method not allowed.", 405);
   }
@@ -2148,43 +2880,68 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Membership credential not found.", 404);
     }
     try {
-      await ensureMembershipCardTables(env);
+      await ensureUnifiedIdCardTables(env);
       const row = await env.DB.prepare(`
-        SELECT
-          c.membership_number,
-          c.member_slug,
-          c.membership_category,
-          c.member_since,
-          c.card_issue_date,
-          c.valid_until,
-          c.membership_status,
-          c.card_status,
-          c.verification_url,
-          a.name,
-          a.photo_url,
-          a.status AS application_status
-        FROM membership_cards c
-        INNER JOIN membership_applications a ON a.id = c.application_id
-        WHERE lower(c.member_slug) = lower(?) OR lower(c.membership_number) = lower(?)
+        SELECT *
+        FROM id_card
+        WHERE lower(member_slug) = lower(?) OR lower(membership_number) = lower(?)
         LIMIT 1
       `).bind(slug, slug).first();
-      if (!row || row.application_status !== "Approved") {
+      if (!row) {
+        return errorJson(request, env, "Membership credential not found.", 404);
+      }
+      const personType = normalizePersonType(row.person_type);
+      let sourcePhoto = "";
+      let sourceDesignation = "";
+      let sourceApproved = false;
+      if (personType === "MEMBER") {
+        const app = await env.DB.prepare("SELECT status, photo_url FROM membership_applications WHERE id = ?").bind(row.person_id).first();
+        if (app && app.status === "Approved") {
+          sourceApproved = true;
+          sourcePhoto = String(app.photo_url || "").trim();
+        }
+      } else if (personType === "VOLUNTEER") {
+        const vol = await env.DB.prepare("SELECT * FROM volunteers WHERE id = ?").bind(row.person_id).first();
+        if (vol && vol.status === "Approved") {
+          sourceApproved = true;
+          sourcePhoto = String(vol.photo_url || "").trim();
+        }
+      } else if (personType === "TRUSTEE") {
+        const trusteeCols = await getTableColumns(env, "trustees");
+        const idCol = trusteeCols.has("id") ? "id" : trusteeCols.has("trustee_id") ? "trustee_id" : null;
+        if (idCol) {
+          const trusteeRow = await env.DB.prepare(`SELECT * FROM trustees WHERE ${idCol} = ? LIMIT 1`).bind(row.person_id).first();
+          if (trusteeRow) {
+            const normalized = normalizeTrusteeRecord(trusteeRow);
+            if (isTrusteeEligible(normalized)) {
+              sourceApproved = true;
+              sourcePhoto = normalized.photo_url;
+              sourceDesignation = normalized.designation;
+            }
+          }
+        }
+      }
+      if (!sourceApproved) {
         return errorJson(request, env, "Membership credential not found.", 404);
       }
       const todayIso = new Date().toISOString().slice(0, 10);
       const isExpired = Boolean(row.valid_until && row.valid_until < todayIso);
-      const effectiveMembershipStatus = isExpired ? "expired" : row.membership_status;
-      const isValid = effectiveMembershipStatus === "active" && row.card_status === "active";
+      const isRevoked = String(row.card_status || "").toLowerCase() === "revoked";
+      const effectiveMembershipStatus = isRevoked ? "suspended" : isExpired ? "expired" : row.membership_status;
+      const isValid = effectiveMembershipStatus === "active" && String(row.card_status || "").toLowerCase() === "active";
+      const resolvedPhoto = String(sourcePhoto || row.photo_url || "").trim() || null;
       return json(request, env, {
         success: true,
         valid: isValid,
         verified_at: new Date().toISOString(),
         member: {
-          full_name: row.name,
-          photo_url: row.photo_url || null,
+          person_type: personType,
+          full_name: row.person_name,
+          photo_url: resolvedPhoto,
           membership_number: row.membership_number,
           member_slug: row.member_slug,
           membership_category: row.membership_category,
+          ...(sourceDesignation ? { designation: sourceDesignation } : {}),
           member_since: row.member_since,
           card_issue_date: row.card_issue_date,
           valid_until: row.valid_until,
@@ -2249,18 +3006,18 @@ async function fetchHandler(request, env, context) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     try {
-      await ensureMembershipCardTables(env);
+      await ensureUnifiedIdCardTables(env);
       const [appsResult, cardsResult] = await Promise.all([
         env.DB.prepare("SELECT * FROM membership_applications ORDER BY joined_at DESC").all(),
-        env.DB.prepare("SELECT * FROM membership_cards").all()
+        env.DB.prepare("SELECT * FROM id_card WHERE person_type = 'MEMBER'").all()
       ]);
       const cardsByApp = /* @__PURE__ */ new Map();
       for (const card of cardsResult.results || []) {
-        cardsByApp.set(card.application_id, formatCardResponse(card));
+        cardsByApp.set(String(card.person_id), card);
       }
       const applications = (appsResult.results || []).map((application) => ({
         ...application,
-        card: cardsByApp.get(application.id) || null
+        card: formatIdCard(cardsByApp.get(String(application.id)) || null, application.photo_url)
       }));
       return json(request, env, { success: true, total: applications.length, applications });
     } catch (error) {
@@ -2276,7 +3033,7 @@ async function fetchHandler(request, env, context) {
     } catch {
       return errorJson(request, env, "Invalid image path.", 400);
     }
-    if (!/^members\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) || key.includes("..")) {
+    if (!/^(?:members|trustees)\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) || key.includes("..")) {
       return errorJson(request, env, "Member image not found.", 404);
     }
     try {
@@ -2305,6 +3062,19 @@ async function fetchHandler(request, env, context) {
       return errorJson(request, env, "Unable to upload member profile photo.", 500);
     }
   }
+  const membershipCardMatch = path.match(/^\/membership-applications\/([^/]+)\/id-card$/);
+  if (membershipCardMatch) {
+    if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
+    const admin = await requireAdmin(request, env);
+    if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
+    const applicationId = decodeURIComponent(membershipCardMatch[1]);
+    try {
+      return await issueIdCard(request, env, "MEMBER", applicationId);
+    } catch (error) {
+      console.error("Member ID card issuance error:", error?.name, error?.message);
+      return errorJson(request, env, "Unable to issue member ID card.", 500);
+    }
+  }
   const membershipApproveMatch = path.match(/^\/membership-applications\/([^/]+)\/approve$/);
   if (membershipApproveMatch) {
     if (method !== "POST") return errorJson(request, env, "Method not allowed.", 405);
@@ -2324,15 +3094,15 @@ async function fetchHandler(request, env, context) {
     const admin = await requireAdmin(request, env);
     if (!admin) return errorJson(request, env, "Unauthorized access.", 401);
     if (method === "GET") {
-      await ensureMembershipCardTables(env);
+      await ensureUnifiedIdCardTables(env);
       const application = await env.DB.prepare(
         "SELECT * FROM membership_applications WHERE id = ?"
       ).bind(applicationId).first();
       if (!application) return errorJson(request, env, "Membership application not found.", 404);
       const card = await env.DB.prepare(
-        "SELECT * FROM membership_cards WHERE application_id = ?"
+        "SELECT * FROM id_card WHERE person_type = 'MEMBER' AND person_id = ? LIMIT 1"
       ).bind(applicationId).first();
-      return json(request, env, { success: true, application: { ...application, card: formatCardResponse(card) } });
+      return json(request, env, { success: true, application: { ...application, card: formatIdCard(card, application.photo_url) } });
     }
     if (method === "PATCH") {
       const parsed = await readJson(request);
@@ -2353,7 +3123,7 @@ async function fetchHandler(request, env, context) {
           return errorJson(request, env, "Unable to approve membership application.", 500);
         }
       }
-      await ensureMembershipCardTables(env);
+      await ensureUnifiedIdCardTables(env);
       const existing = await env.DB.prepare("SELECT id FROM membership_applications WHERE id = ?").bind(applicationId).first();
       if (!existing) return errorJson(request, env, "Membership application not found.", 404);
       try {
@@ -2363,24 +3133,26 @@ async function fetchHandler(request, env, context) {
           const nextCardStatus = data.status === "Rejected" ? "revoked" : "inactive";
           const nextMembershipStatus = data.status === "Rejected" ? "suspended" : "pending";
           await env.DB.prepare(
-            "UPDATE membership_cards SET membership_status = ?, card_status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE application_id = ?"
+            "UPDATE id_card SET membership_status = ?, card_status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE person_type = 'MEMBER' AND person_id = ?"
           ).bind(nextMembershipStatus, nextCardStatus, applicationId).run();
         }
         const updated = await env.DB.prepare("SELECT * FROM membership_applications WHERE id = ?").bind(applicationId).first();
-        const card = await env.DB.prepare("SELECT * FROM membership_cards WHERE application_id = ?").bind(applicationId).first();
-        return json(request, env, { success: true, message: "Membership application updated successfully.", application: { ...updated, card: formatCardResponse(card) } });
+        const card = await env.DB.prepare(
+          "SELECT * FROM id_card WHERE person_type = 'MEMBER' AND person_id = ? LIMIT 1"
+        ).bind(applicationId).first();
+        return json(request, env, { success: true, message: "Membership application updated successfully.", application: { ...updated, card: formatIdCard(card, updated?.photo_url) } });
       } catch (error) {
         console.error("Membership update error:", error?.name, error?.message);
         return errorJson(request, env, "Unable to update membership application.", 500);
       }
     }
     if (method === "DELETE") {
-      await ensureMembershipCardTables(env);
+      await ensureUnifiedIdCardTables(env);
       const existing = await env.DB.prepare(
         "SELECT id, photo_url FROM membership_applications WHERE id = ?"
       ).bind(applicationId).first();
       if (!existing) return errorJson(request, env, "Membership application not found.", 404);
-      await env.DB.prepare("DELETE FROM membership_cards WHERE application_id = ?").bind(applicationId).run();
+      await env.DB.prepare("DELETE FROM id_card WHERE person_type = 'MEMBER' AND person_id = ?").bind(applicationId).run();
       const result = await env.DB.prepare("DELETE FROM membership_applications WHERE id = ?").bind(applicationId).run();
       if (!result.meta.changes) return errorJson(request, env, "Membership application not found.", 404);
       if (existing.photo_url) {
